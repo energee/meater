@@ -10,7 +10,9 @@ const BATTERY = '2adb4877-68d8-4884-bd3c-d83853bf27b8';
 // Packet formats: github.com/the-component-factory/python-meater-ble, parser.py.
 function temperatures(value) {
   if (value.byteLength === 12) {
-    return {internal: value.getInt16(0, true) / 32, ambient: value.getInt16(10, true) / 32};
+    // Pro packets run from tip to handle. The sixth reading is ambient.
+    const sensors = Array.from({length: 5}, (_, i) => value.getInt16(i * 2, true) / 32);
+    return {internal: sensors[0], sensors, ambient: value.getInt16(10, true) / 32};
   }
   if (value.byteLength >= 6 && value.byteLength <= 8) {
     const tip = value.getUint16(0, true);

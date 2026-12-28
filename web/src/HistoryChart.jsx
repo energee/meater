@@ -4,37 +4,70 @@ import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/componen
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from '@/components/ui/chart'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 
-const series = {
-  internal: { label: 'Internal', color: 'var(--chart-1)' },
-  ambient: { label: 'Ambient', color: 'var(--chart-2)' },
+const overview = {
+  internal: { label: 'Internal', color: 'var(--chart-1)', read: point => point.internal },
+  ambient: { label: 'Ambient', color: 'var(--chart-2)', read: point => point.ambient },
 }
+const sensorSeries = Object.fromEntries(Array.from({ length: 5 }, (_, i) => [
+  `sensor${i + 1}`, {
+    label: i === 0 ? 'S1 (tip)' : `S${i + 1}`,
+    color: `var(--chart-${i + 1})`,
+    read: point => point.sensors[i],
+  },
+]))
 const clock = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
 export const convert = (value, unit) => unit === 'F' ? value * 1.8 + 32 : value
 
+export function SensorReadings({ sensors, unit }) {
+  return <Card>
+    <CardHeader><CardTitle>Internal sensors</CardTitle></CardHeader>
+    <CardContent>
+      <dl className="grid grid-cols-5 divide-x text-center">
+        {Object.values(sensorSeries).map(({ label, color }, i) =>
+          <div key={label} className="flex flex-col items-center gap-1">
+            <dt className="flex items-center gap-1.5 text-xs text-muted-foreground sm:text-sm">
+              <i className="hidden w-4 border-t-2 sm:block" style={{ borderColor: color }}/>{label}
+            </dt>
+            <dd className="text-sm font-medium sm:text-2xl">{convert(sensors[i], unit).toFixed(1)}°<span className="max-sm:sr-only">{unit}</span></dd>
+          </div>)}
+      </dl>
+      <p className="mt-4 text-center text-sm text-muted-foreground">From tip to handle. The dial, alerts and estimate use S1.</p>
+    </CardContent>
+  </Card>
+}
+
 export function HistoryChart({ points, target, unit }) {
   const [range, setRange] = useState('All')
+  const [view, setView] = useState('Overview')
+  const pro = Boolean(points.at(-1).sensors)
+  const series = pro && view === 'Sensors' ? sensorSeries : overview
   const data = useMemo(() => {
     const start = points.at(-1).time - ({ '15m': 900000, '1h': 3600000, All: Infinity })[range]
     const result = []
     // Keep both extrema per bucket so brief peaks survive long sessions.
-    const visible = points.filter(p => p.time >= start)
+    const visible = points.filter(p => p.time >= start && (series === overview || p.sensors))
+    const entries = Object.entries(series)
     const stride = Math.ceil(visible.length / 300)
     for (let i = 0; i < visible.length; i += stride) {
       const group = visible.slice(i, i + stride)
       const keep = new Set([group[0], group.at(-1)])
-      for (const key of Object.keys(series)) {
-        keep.add(group.reduce((a,b) => a[key] < b[key] ? a : b))
-        keep.add(group.reduce((a,b) => a[key] > b[key] ? a : b))
+      if (group.length > 2) {
+        for (const [, { read }] of entries) {
+          keep.add(group.reduce((a,b) => read(a) < read(b) ? a : b))
+          keep.add(group.reduce((a,b) => read(a) > read(b) ? a : b))
+        }
       }
       for (const point of group) {
         if (!keep.has(point)) continue
-        const { time, internal, ambient } = point
+        const { time } = point
         if (time - result.at(-1)?.time > Math.max(60000, stride * 15000)) result.push({ time: time - 1 })
-        result.push({ time, internal: convert(internal, unit), ambient: convert(ambient, unit) })
+        const row = { time }
+        for (const [key, { read }] of entries) row[key] = convert(read(point), unit)
+        result.push(row)
       }
     }
     return result
-  }, [points, range, unit])
+  }, [points, range, unit, series])
   return <Card className="min-w-0">
     <CardHeader>
       <CardTitle>Temperature history</CardTitle>
@@ -45,6 +78,10 @@ export function HistoryChart({ points, target, unit }) {
       </CardAction>
     </CardHeader>
     <CardContent className="flex flex-1 flex-col gap-5">
+      {pro && <ToggleGroup aria-label="Temperature series" variant="outline" size="sm" spacing={0} value={[view]} onValueChange={([v]) => v && setView(v)}>
+        <ToggleGroupItem value="Overview">Overview</ToggleGroupItem>
+        <ToggleGroupItem value="Sensors">All five sensors</ToggleGroupItem>
+      </ToggleGroup>}
       <div className="flex flex-wrap gap-4 text-sm text-muted-foreground">
         {Object.entries(series).map(([key, item]) => <span key={key} className="flex items-center gap-2"><i className="w-5 border-t-2" style={{ borderColor: item.color }}/>{item.label}</span>)}
         {target != null && <span className="flex items-center gap-2"><i className="w-5 border-t border-dashed"/>Target</span>}

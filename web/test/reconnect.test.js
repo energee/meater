@@ -51,20 +51,21 @@ function setup(t) {
     else delete navigator.bluetooth
   })
   const readings = []
+  const packets = []
   const errors = []
   return {
-    controller, drop, readings, errors,
+    controller, drop, readings, errors, packets,
     async connect({ saved, retry = true } = {}) {
       const selected = saved ? await rememberedProbe(saved) : await requestProbe()
       await connectProbe(selected, {
-        onReading: p => readings.push(p.internal),
+        onReading(p) { packets.push(p); readings.push(p.internal) },
         onRetry: () => retry,
         onError: e => errors.push(e.message),
         signal: controller.signal,
       })
     },
     notify(degrees) {
-      temperature.value = packet(degrees)
+      temperature.value = degrees instanceof DataView ? degrees : packet(degrees)
       temperature.dispatchEvent(new Event('characteristicvaluechanged'))
     },
     stats: () => ({ attempts, picks, connected: device.gatt.connected }),
@@ -75,6 +76,18 @@ function setup(t) {
     },
   }
 }
+
+test('Pro notifications keep five signed sensors in tip order, separate from ambient', async t => {
+  const link = setup(t)
+  await link.connect()
+  link.notify(new DataView(Uint8Array.of(0, 5, 224, 255, 16, 4, 0, 0, 32, 6, 0, 25).buffer))
+  const point = link.packets.at(-1)
+  assert.deepEqual(point.sensors, [40, -1, 32.5, 0, 49])
+  assert.equal(point.internal, 40)
+  assert.equal(point.ambient, 200)
+  link.notify(new DataView(Uint8Array.of(120, 2, 48, 0, 48, 0).buffer))
+  assert.deepEqual(link.packets.at(-1), { internal: 40, ambient: 40, battery: null })
+})
 
 test('retries the selected probe, resubscribes once and resets backoff after recovery', async t => {
   const link = setup(t)

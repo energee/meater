@@ -60,11 +60,17 @@ export function estimate(points, target) {
 
 export function example() {
   const end = Date.now()
-  const points = Array.from({ length: 85 }, (_, i) => ({
-    time: end - (84 - i) * 30000,
-    battery: 73,
-    internal: 6 + i * 0.45 + Math.sin(i / 6),
-    ambient: 114 - 56 * Math.exp(-i / 10) + 5 * Math.sin(i / 5) + 2 * Math.sin(i),
-  }))
+  const points = Array.from({ length: 85 }, (_, i) => {
+    const internal = 6 + i * 0.45 + Math.sin(i / 6)
+    const sensors = [0, -1.2, 0.7, 2.8, 6.4].map(offset =>
+      internal + offset * (1 - Math.exp(-i / 25)) * (1 + 0.15 * Math.sin(i / 8)))
+    return {
+      time: end - (84 - i) * 30000,
+      battery: 73,
+      internal,
+      sensors,
+      ambient: 114 - 56 * Math.exp(-i / 10) + 5 * Math.sin(i / 5) + 2 * Math.sin(i),
+    }
+  })
   return { name: 'Ribeye steak', target: 60, start: points[0].time, points }
 }
