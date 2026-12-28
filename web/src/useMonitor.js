@@ -92,7 +92,9 @@ export function useMonitor() {
     } catch (problem) {
       if (controller.signal.aborted) return
       connection.current = null
-      if (problem.name !== 'NotFoundError') setError(problem.message)
+      setError(problem.name === 'NotFoundError'
+        ? 'No probe selected. If no Bluetooth picker opened, open this page directly in Chrome or Edge, not an embedded browser. If the list was empty, wake the probe and disconnect other apps.'
+        : problem.message)
     } finally {
       if (!controller.signal.aborted) setPending(false)
     }
