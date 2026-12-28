@@ -8,7 +8,7 @@ import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { convert } from './HistoryChart'
-import { savedCooks, removeCook } from './cooks'
+import { cuts, savedCooks, removeCook } from './cooks'
 
 export function Settings({ unit, changeUnit, autoReconnect, changeAutoReconnect }) {
   return <Dialog>
@@ -35,34 +35,71 @@ export function Settings({ unit, changeUnit, autoReconnect, changeAutoReconnect 
   </Dialog>
 }
 
-export function TargetDialog({ target, unit, onSave }) {
+function CookForm({ session, unit, save }) {
+  const [cut, setCut] = useState(session.plan?.cut ?? (session.target == null ? 'Steak' : 'Custom'))
+  const [choice, setChoice] = useState(session.plan?.choice ?? 'Medium')
+  const preset = cuts[cut]
+  const target = preset?.choices[choice]
+  const format = c => `${convert(c, unit).toFixed(1)}°${unit}`
+  return <form className="flex flex-col gap-5" onSubmit={event => {
+    event.preventDefault()
+    const fields = event.currentTarget.elements
+    const custom = fields.target?.valueAsNumber
+    save(target ?? (unit === 'F' ? (custom - 32) / 1.8 : custom), {
+      cut: preset ? cut : null, choice: preset ? choice : null, minutes: fields.minutes.valueAsNumber,
+    })
+  }}>
+    <FieldGroup className="gap-4">
+      <Field>
+        <FieldLabel id="cut-label">Cut</FieldLabel>
+        <ToggleGroup aria-labelledby="cut-label" className="flex-wrap" variant="outline" value={[cut]} onValueChange={([next]) => {
+          if (!next) return
+          setCut(next)
+          if (cuts[next]) setChoice(Object.keys(cuts[next].choices)[0])
+        }}>
+          {[...Object.keys(cuts), 'Custom'].map(name => <ToggleGroupItem key={name} value={name}>{name}</ToggleGroupItem>)}
+        </ToggleGroup>
+      </Field>
+      {preset ? <Field>
+        <FieldLabel id="doneness-label">Doneness · {format(target)}</FieldLabel>
+        {Object.keys(preset.choices).length > 1 ?
+          <ToggleGroup aria-labelledby="doneness-label" className="flex-wrap" variant="outline" value={[choice]} onValueChange={([v]) => v && setChoice(v)}>
+            {Object.keys(preset.choices).map(name => <ToggleGroupItem key={name} value={name}>{name}</ToggleGroupItem>)}
+          </ToggleGroup> : <span>{choice}</span>}
+        <FieldDescription>{target > preset.minimum && session.points.at(-1).sensors
+          ? `Allowing for carryover, the pull alert may sound from ${format(preset.minimum)}.`
+          : `Pull alert at ${format(target)}.`} Verify the thickest part before removing from heat.</FieldDescription>
+      </Field> : <Field>
+        <FieldLabel htmlFor="target">Probe target (°{unit})</FieldLabel>
+        <Input id="target" name="target" type="number" min={convert(1, unit)} max={convert(100, unit)} step="0.1" required defaultValue={session.target == null ? '' : convert(session.target, unit).toFixed(1)}/>
+        <FieldDescription>Exact alert only. Check the safe minimum for your food.</FieldDescription>
+      </Field>}
+      <Field>
+        <FieldLabel htmlFor="minutes">Rest (minutes)</FieldLabel>
+        <Input id="minutes" name="minutes" type="number" min={preset ? 3 : 1} max={120} required defaultValue={session.plan?.minutes ?? 5}/>
+        <FieldDescription>Start the timer when you take the food off the heat. <a href="https://www.foodsafety.gov/food-safety-charts/safe-minimum-internal-temperatures" target="_blank" rel="noreferrer" className="underline">Safe temperatures and rest times</a></FieldDescription>
+      </Field>
+    </FieldGroup>
+    <DialogFooter>
+      {session.target != null && <Button variant="ghost" type="button" onClick={() => save(null, null)}>Clear target</Button>}
+      <Button type="submit">Set alert</Button>
+    </DialogFooter>
+  </form>
+}
+
+export function TargetDialog({ session, unit, onSave }) {
   const [open, setOpen] = useState(false)
-  function save(value) {
-    onSave(value)
-    setOpen(false)
-  }
   return <Dialog open={open} onOpenChange={setOpen}>
-    <DialogTrigger render={<Button variant="outline"/>}><Bell data-icon="inline-start"/>{target == null ? 'Set target' : 'Edit target'}</DialogTrigger>
-    <DialogContent>
+    <DialogTrigger render={<Button variant="outline"/>}><Bell data-icon="inline-start"/>{session.plan ? 'Edit cook' : 'Plan cook'}</DialogTrigger>
+    <DialogContent className="max-h-[90dvh] overflow-y-auto">
       <DialogHeader>
-        <DialogTitle>Temperature alert</DialogTitle>
-        <DialogDescription>Ember will sound once when the probe reaches your target. Keep this tab open and the device awake.</DialogDescription>
+        <DialogTitle>Plan cook</DialogTitle>
+        <DialogDescription>Keep this tab open and your device awake for pull and rest alerts.</DialogDescription>
       </DialogHeader>
-      <form className="flex flex-col gap-6" onSubmit={event => {
-        event.preventDefault()
-        const value = event.currentTarget.elements.target.valueAsNumber
-        save(unit === 'F' ? (value - 32) / 1.8 : value)
-      }}>
-        <FieldGroup><Field>
-          <FieldLabel htmlFor="target">Probe target (°{unit})</FieldLabel>
-          <Input id="target" name="target" type="number" min={convert(1, unit)} max={convert(100, unit)} step="0.1" required defaultValue={target == null ? '' : convert(target, unit).toFixed(1)}/>
-          <FieldDescription>Finish and take-out times are estimates based on recent heating, not food safety checks.</FieldDescription>
-        </Field></FieldGroup>
-        <DialogFooter>
-          {target != null && <Button variant="ghost" type="button" onClick={() => save(null)}>Clear target</Button>}
-          <Button type="submit">Set alert</Button>
-        </DialogFooter>
-      </form>
+      <CookForm session={session} unit={unit} save={(target, plan) => {
+        onSave(target, plan)
+        setOpen(false)
+      }}/>
     </DialogContent>
   </Dialog>
 }
@@ -97,7 +134,7 @@ export function CookHistory({ disabled, onView, onRemove }) {
         <ul className="max-h-[60vh] divide-y overflow-y-auto">
           {cooks.map(cook => <li className="flex items-center gap-2 py-2" key={cook.id}>
             <Button className="h-auto flex-1 flex-col items-start" variant="ghost" onClick={() => { setOpen(false); onView(cook) }}>
-              {cook.name}<span>{new Date(cook.start).toLocaleString()}</span>
+              {cook.plan?.cut || cook.name}<span>{new Date(cook.start).toLocaleString()}</span>
             </Button>
             <Button variant="outline" size="icon" aria-label={`Delete ${cook.name} cook`} onClick={() => remove(cook)}><Trash2/></Button>
           </li>)}

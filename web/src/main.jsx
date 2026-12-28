@@ -7,7 +7,7 @@ import { Separator } from '@/components/ui/separator'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Spinner } from '@/components/ui/spinner'
 import { useMonitor } from './useMonitor'
-import { estimate, pullEstimate } from './cooks'
+import { estimate, pullEstimate, pullWait } from './cooks'
 import { HistoryChart, convert } from './HistoryChart'
 import { TargetDialog, CookHistory, Settings } from './Dialogs'
 import './index.css'
@@ -39,11 +39,49 @@ function Charge({ label, level }) {
   </span>
 }
 
-function takeOutTime(session, stale) {
-  const wait = stale ? null : pullEstimate(session.points, session.target)
-  if (wait == null) return '—'
-  if (wait === 0) return 'Now'
-  return clock(session.points.at(-1).time + wait)
+function RestCountdown({ until }) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [])
+  return <>Resting · {duration(until - now + 999)} remaining</>
+}
+
+function CookStage({ monitor, stale }) {
+  const { session, mode, reached, rested, startRest, setTarget, unit } = monitor
+  const { plan, target, peak, restUntil } = session
+  if (!plan) return null
+  const label = plan.cut ? `${plan.cut} · ${plan.choice}` : 'Custom target'
+  const paused = stale || mode === 'ended'
+  if (mode === 'saved') return <p>{label}{restUntil && ` · Rest started ${clock(restUntil - plan.minutes * 60000)}`}</p>
+  if (!restUntil && (!reached || paused)) return <p className="text-sm text-muted-foreground">{label} · {plan.minutes} min rest</p>
+  const canServe = rested && !paused && peak >= target
+  function finish() {
+    monitor.stop()
+    monitor.reset()
+  }
+  return <Alert>
+    <BellRing/>
+    <AlertTitle>{!restUntil ? 'Pull alert' : !rested ? <RestCountdown until={restUntil}/> :
+      canServe ? 'Rest complete · Check before serving' : 'Rest complete · Check temperature'}</AlertTitle>
+    <AlertDescription className="flex flex-col items-start gap-3">
+      {!restUntil ? <>
+        {session.points.at(-1).internal < target ? 'Carryover may finish the cook during rest. ' : 'Target reached. '}
+        Verify the internal temperature, then take the food off the heat.
+        <Button onClick={startRest}>Start {plan.minutes} min rest</Button>
+      </> : <>
+        {label} · Peak since pull {convert(peak, unit).toFixed(1)}°{unit}
+        {rested && <p>{paused ? 'No fresh reading. Verify with a thermometer before serving.' :
+          !canServe ? 'The probe didn’t reach your target. Return to heat and resume cooking.' :
+          'Target reached. Verify the thickest part is safe before serving.'}</p>}
+        {!paused && <div className="flex flex-wrap gap-2">
+          {canServe && <Button onClick={finish}>Finish cook</Button>}
+          <Button variant="outline" onClick={() => setTarget(target, plan)}>Resume cooking</Button>
+        </div>}
+      </>}
+    </AlertDescription>
+  </Alert>
 }
 
 function Readings({ point, target, unit }) {
@@ -69,17 +107,24 @@ function Readings({ point, target, unit }) {
 
 function Timing({ session, live, stale }) {
   const time = session.points.at(-1).time
-  const remaining = estimate(session.points, session.target)
-  const showEstimate = !stale && remaining != null
   const finished = !live && stale
-  const showTakeOut = !finished && session.points.at(-1).sensors
-  return <dl className={`grid gap-x-2 gap-y-4 border-t pt-4 ${showTakeOut ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'}`}>
-      {[
-        ['Elapsed', duration(time - session.start)],
-        finished ? ['Started', clock(session.start)] : ['Remaining', showEstimate ? duration(remaining) : live && !stale ? 'Calculating' : '—'],
-        ...(showTakeOut ? [['Take out to rest', takeOutTime(session, stale)]] : []),
-        finished ? ['Last reading', clock(time)] : ['Estimated finish', showEstimate ? clock(time + remaining) : '—'],
-      ].map(([key, value]) => <div key={key}>
+  const { points, target, plan } = session
+  const stats = [['Elapsed', duration(time - session.start)]]
+  if (finished) {
+    stats.push(['Started', clock(session.start)], ['Last reading', clock(time)])
+  } else {
+    const remaining = stale || plan ? null : estimate(points, target)
+    const wait = stale ? null : plan ? pullWait(points, target, plan) : pullEstimate(points, target)
+    const countdown = plan ? wait : remaining
+    stats.push([plan ? 'Until pull' : 'Remaining', countdown != null ? duration(countdown) : stale ? '—' : 'Calculating'])
+    if (plan || points.at(-1).sensors) {
+      stats.push(['Take out to rest', wait == null ? '—' : wait === 0 ? 'Now' : clock(time + wait)])
+    }
+    if (plan) stats.push(['Est. serve', wait == null ? '—' : clock(time + wait + plan.minutes * 60000)])
+    else stats.push(['Estimated finish', remaining == null ? '—' : clock(time + remaining)])
+  }
+  return <dl className={`grid gap-x-2 gap-y-4 border-t pt-4 ${stats.length === 4 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'}`}>
+      {stats.map(([key, value]) => <div key={key}>
         <dt className="text-xs text-muted-foreground sm:text-sm">{key}</dt>
         <dd className="mt-1 font-medium sm:text-2xl">{value}</dd>
       </div>)}
@@ -98,7 +143,7 @@ function ReadingAge({ time }) {
 
 function App() {
   const monitor = useMonitor()
-  const { session, mode, pending, waiting, caseStatus, device, error, storageError, reached, unit } = monitor
+  const { session, mode, pending, waiting, caseStatus, device, error, storageError, unit } = monitor
   const [expired, setExpired] = useState(null)
   const reconnecting = mode === 'reconnecting'
   const live = mode === 'live' || reconnecting
@@ -138,7 +183,8 @@ function App() {
           <Signal className="size-4" aria-hidden="true"/>Signal {caseStatus.signal} dBm
         </span>}
         <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
-          {live ? <><TargetDialog target={session.target} unit={unit} onSave={monitor.setTarget}/><Button variant="outline" onClick={monitor.stop}><Smartphone data-icon="inline-start"/>Release to phone</Button></> :
+          {((live && !stale) || mode === 'demo') && !session.restUntil && <TargetDialog session={session} unit={unit} onSave={monitor.setTarget}/>}
+          {live ? <Button variant="outline" onClick={monitor.stop}><Smartphone data-icon="inline-start"/>Release to phone</Button> :
             <><Button variant="ghost" disabled={pending} onClick={monitor.reset}>{mode === 'ended' ? 'End cook' : 'Close'}</Button>{available && connectControls}</>}
         </div>
       </div>}
@@ -157,12 +203,12 @@ function App() {
       {!notice && (reconnecting ? <Alert><Bluetooth/><AlertTitle>Connection lost. Showing the last reading.</AlertTitle>
         <AlertDescription>Ember will keep trying this probe. Keep it nearby and this tab open. Alerts resume when readings return.</AlertDescription>
       </Alert> : stale && <Alert><CircleAlert/><AlertTitle>No new reading for over a minute. Check the probe and reconnect.</AlertTitle></Alert>)}
-      {reached && <Alert><BellRing/><AlertTitle>Target reached</AlertTitle><AlertDescription>Check the internal temperature before serving.</AlertDescription></Alert>}
       {session ? <>
+        <CookStage monitor={monitor} stale={stale}/>
         <Readings point={point} target={session.target} unit={unit}/>
         <Separator/>
         <HistoryChart points={session.points} target={session.target} unit={unit}/>
-        {session.target != null && <Timing session={session} live={live} stale={stale || mode === 'ended' || mode === 'saved'}/>}
+        {session.target != null && !session.restUntil && <Timing session={session} live={live} stale={stale || mode === 'ended' || mode === 'saved'}/>}
         <footer className="text-sm text-muted-foreground">
           {live ? <ReadingAge time={point.time}/> : mode === 'demo' ? 'Simulated temperatures' : `Last reading ${new Date(point.time).toLocaleString()}`}
         </footer>

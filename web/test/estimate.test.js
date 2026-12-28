@@ -1,7 +1,7 @@
 // Checks the time to target and when to take the meat out to rest.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { estimate, pullEstimate } from '../src/cooks.js'
+import { estimate, pullEstimate, pullWait } from '../src/cooks.js'
 
 // Five minutes of steady heating: every sensor gains 1°C a minute.
 const cook = (sensors, ambient) => Array.from({ length: 31 }, (_, i) => {
@@ -15,6 +15,23 @@ test('take-out comes when the average of the meat reaches the target, before the
   assert.equal(minutes(estimate(points, 60)), 10)
   assert.equal(minutes(pullEstimate(points, 60)), 8)
   assert.equal(pullEstimate(points, 52), 0)
+})
+
+test('guided carryover cannot trigger below a whole cut minimum or ahead of a poultry target', () => {
+  const steak = { cut: 'Steak' }
+  const heating = cook([62, 70, 71, 72, 73], 120)
+  assert.equal(pullWait(heating, 68, steak), 60000)
+  const ready = cook([63, 70, 71, 72, 73], 120)
+  assert.equal(pullWait(ready, 68, steak), 0)
+  assert.equal(minutes(pullWait(ready, 74, { cut: 'Chicken breast' })), 11)
+})
+
+test('custom targets and single-sensor probes wait for the coldest reading', () => {
+  const points = cook([65, 70, 71, 72, 73], 120)
+  assert.equal(minutes(pullWait(points, 68, { cut: null })), 3)
+  const single = points.map(({ internal, time }) => ({ internal, time }))
+  assert.equal(minutes(pullWait(single, 68, { cut: 'Steak' })), 3)
+  assert.equal(pullWait(single, 65, { cut: 'Steak' }), 0)
 })
 
 test('a sensor outside the meat does not bring take-out forward', () => {

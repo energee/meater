@@ -76,6 +76,25 @@ export function pullEstimate(points, target) {
   return estimate(points, target, point => inside.reduce((sum, i) => sum + point.sensors[i], 0) / inside.length)
 }
 
+// Whole cuts only. Minimums and rest times: FoodSafety.gov safe temperature chart.
+const wholeCut = { minimum: 63, choices: { Medium: 63, 'Medium well': 68, 'Well done': 72 } }
+export const cuts = {
+  Steak: wholeCut,
+  'Beef roast': wholeCut,
+  'Pork chop': wholeCut,
+  'Chicken breast': { minimum: 74, choices: { 'Fully cooked': 74 } },
+}
+
+export function pullWait(points, target, plan) {
+  const direct = estimate(points, target)
+  if (!plan?.cut || direct === 0) return direct
+  const minimum = cuts[plan.cut].minimum
+  if (target <= minimum) return direct
+  const floor = estimate(points, minimum)
+  const carryover = pullEstimate(points, target)
+  return floor == null || carryover == null ? direct : Math.max(floor, carryover)
+}
+
 export function example() {
   const end = Date.now()
   const points = Array.from({ length: 85 }, (_, i) => {

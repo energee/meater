@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { connectProbe, rememberedProbe, requestProbe } from './bluetooth'
-import { bucket, example, record, samples } from './cooks'
+import { bucket, cuts, example, record, samples, pullWait } from './cooks'
 
 function preference(key) {
   try { return localStorage.getItem(`ember-meater:${key}`) }
@@ -13,7 +13,7 @@ function savePreference(key, value) {
 }
 
 function sound(context) {
-  if (context?.state !== 'running') return
+  if (!context || context.state === 'closed') return
   const tone = context.createOscillator()
   const volume = context.createGain()
   volume.gain.value = 0.15
@@ -48,7 +48,6 @@ export function useMonitor() {
     setWaiting(false)
     setCaseStatus(null)
     if (active.current) setMode('ended')
-    setReached(false)
   }
 
   function changeUnit(value) {
@@ -79,6 +78,19 @@ export function useMonitor() {
     }
   }, [])
 
+  function checkPull(meta, points) {
+    // The handle cools as soon as food leaves the heat. Keep the rest action
+    // available once alerted, but never below the cut's minimum.
+    const minimum = cuts[meta.plan?.cut]?.minimum ?? meta.target
+    const ready = Boolean(meta.plan && points.at(-1).internal >= minimum &&
+      (meta.alerted || pullWait(points, meta.target, meta.plan) === 0))
+    setReached(ready)
+    if (ready && !meta.alerted) {
+      meta.alerted = true
+      sound(audio.current)
+    }
+  }
+
   function update(live, reading) {
     const { meta, points } = live
     const point = { ...reading, time: Date.now() }
@@ -89,11 +101,8 @@ export function useMonitor() {
     }
     points.push(point)
     meta.end = point.time
-    if (meta.target != null && !live.alerted && point.internal >= meta.target) {
-      live.alerted = true
-      setReached(true)
-      sound(audio.current)
-    }
+    if (meta.restUntil) meta.peak = Math.max(meta.peak, point.internal)
+    else checkPull(meta, points)
     setSession({ ...meta, points: points.slice() })
     if (!live.unsaved) {
       record({ ...meta }, point).catch(() => {
@@ -124,7 +133,6 @@ export function useMonitor() {
               const meta = { id: crypto.randomUUID(), name: selected.name || 'MEATER probe', start: Date.now(), target: null }
               active.current = { deviceId: selected.id, meta, points: [] }
               setStorageError(false)
-              setReached(false)
             }
             setPending(false)
             setWaiting(false)
@@ -153,23 +161,51 @@ export function useMonitor() {
     }
   }
 
-  function setTarget(target) {
-    const live = active.current
-    if (!live) return
-    if (target != null && window.AudioContext) {
-      audio.current ??= new AudioContext()
-      audio.current.resume().catch(() => setError('Sound unavailable. Watch this tab for the target alert.'))
-    }
-    live.meta.target = target
-    live.alerted = false
-    setReached(false)
-    const point = live.points.at(-1)
-    setSession(session => ({ ...session, target }))
-    record({ ...live.meta }, point).catch(() => setStorageError(true))
+  function enableSound() {
+    if (!window.AudioContext) return
+    audio.current ??= new AudioContext()
+    audio.current.resume().catch(() => setError('Sound unavailable. Watch this tab for alerts.'))
   }
+
+  function changeCook(changes) {
+    const live = active.current
+    if (live) {
+      Object.assign(live.meta, changes)
+      record({ ...live.meta }, live.points.at(-1)).catch(() => setStorageError(true))
+    }
+    setSession(current => ({ ...current, ...changes }))
+  }
+
+  function setTarget(target, plan) {
+    if (target != null) enableSound()
+    const changes = { target, plan, restUntil: null, peak: null, alerted: false }
+    checkPull(changes, session.points)
+    changeCook(changes)
+  }
+
+  function startRest() {
+    enableSound()
+    setReached(false)
+    changeCook({
+      restUntil: Date.now() + session.plan.minutes * 60000,
+      peak: session.points.at(-1).internal,
+    })
+  }
+
+  const restUntil = session?.restUntil
+  const [completed, setCompleted] = useState(null)
+  useEffect(() => {
+    if (!restUntil || mode === 'saved' || completed === restUntil) return
+    const timer = setTimeout(() => {
+      setCompleted(restUntil)
+      sound(audio.current)
+    }, Math.max(0, restUntil - Date.now()))
+    return () => clearTimeout(timer)
+  }, [restUntil, mode, completed])
 
   async function view(cook) {
     active.current = null
+    setReached(false)
     setError('')
     setPending(true)
     try {
@@ -191,6 +227,7 @@ export function useMonitor() {
 
   function reset() {
     active.current = null
+    setReached(false)
     audio.current?.close()
     audio.current = null
     setSession(null)
@@ -200,7 +237,8 @@ export function useMonitor() {
   }
 
   return {
-    session, mode, pending, waiting, caseStatus, error, storageError, reached,
+    session, mode, pending, waiting, caseStatus, error, storageError, startRest, reached,
+    rested: Boolean(restUntil && completed === restUntil),
     device, unit, changeUnit, autoReconnect, changeAutoReconnect, connect, stop, setTarget, view, reset,
   }
 }
