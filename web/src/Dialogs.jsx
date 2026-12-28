@@ -19,7 +19,7 @@ export function TargetDialog({ target, unit, onSave }) {
     <DialogContent>
       <DialogHeader>
         <DialogTitle>Temperature alert</DialogTitle>
-        <DialogDescription>Ember will sound once when the tip reaches your target. Keep this tab open and the device awake.</DialogDescription>
+        <DialogDescription>Ember will sound once when every internal sensor reaches your target. Keep this tab open and the device awake.</DialogDescription>
       </DialogHeader>
       <form className="flex flex-col gap-6" onSubmit={event => {
         event.preventDefault()

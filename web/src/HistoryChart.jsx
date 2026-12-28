@@ -31,7 +31,7 @@ export function SensorReadings({ sensors, unit }) {
             <dd className="text-sm font-medium sm:text-2xl">{convert(sensors[i], unit).toFixed(1)}°<span className="max-sm:sr-only">{unit}</span></dd>
           </div>)}
       </dl>
-      <p className="mt-4 text-center text-sm text-muted-foreground">From tip to handle. The dial, alerts and estimate use S1.</p>
+      <p className="mt-4 text-center text-sm text-muted-foreground">From tip to handle. The dial, alerts and estimate use the lowest reading.</p>
     </CardContent>
   </Card>
 }

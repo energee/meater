@@ -29,7 +29,12 @@ export async function savedCooks() {
 }
 
 export async function samples(id) {
-  return (await db()).getAll('points', bounds(id))
+  const points = await (await db()).getAll('points', bounds(id))
+  // Older Pro cooks saved the tip as the internal temperature.
+  for (const point of points) {
+    if (point.sensors) point.internal = Math.min(...point.sensors)
+  }
+  return points
 }
 
 export async function removeCook(id) {
@@ -61,13 +66,13 @@ export function estimate(points, target) {
 export function example() {
   const end = Date.now()
   const points = Array.from({ length: 85 }, (_, i) => {
-    const internal = 6 + i * 0.45 + Math.sin(i / 6)
+    const tip = 6 + i * 0.45 + Math.sin(i / 6)
     const sensors = [0, -1.2, 0.7, 2.8, 6.4].map(offset =>
-      internal + offset * (1 - Math.exp(-i / 25)) * (1 + 0.15 * Math.sin(i / 8)))
+      tip + offset * (1 - Math.exp(-i / 25)) * (1 + 0.15 * Math.sin(i / 8)))
     return {
       time: end - (84 - i) * 30000,
       battery: 73,
-      internal,
+      internal: Math.min(...sensors),
       sensors,
       ambient: 114 - 56 * Math.exp(-i / 10) + 5 * Math.sin(i / 5) + 2 * Math.sin(i),
     }

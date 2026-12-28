@@ -8,7 +8,7 @@ function setup(t) {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const device = new EventTarget()
   const temperature = new EventTarget()
-  const packet = degrees => new DataView(new Int16Array([degrees * 32, 0, 0, 0, 0, 3200]).buffer)
+  const packet = degrees => new DataView(new Int16Array([degrees, 60, 61, 62, 63, 100].map(c => c * 32)).buffer)
   let attempts = 0
   let picks = 0
   let outcome = 'ready'
@@ -83,8 +83,12 @@ test('Pro notifications keep five signed sensors in tip order, separate from amb
   link.notify(new DataView(Uint8Array.of(0, 5, 224, 255, 16, 4, 0, 0, 32, 6, 0, 25).buffer))
   const point = link.packets.at(-1)
   assert.deepEqual(point.sensors, [40, -1, 32.5, 0, 49])
-  assert.equal(point.internal, 40)
+  assert.equal(point.internal, -1)
   assert.equal(point.ambient, 200)
+  link.notify(new DataView(new Int16Array([60, 61, 62, 63, 58, 20].map(c => c * 32)).buffer))
+  assert.equal(link.packets.at(-1).internal, 58)
+  link.notify(new DataView(new Int16Array([60, 61, 62, 63, 60, 20].map(c => c * 32)).buffer))
+  assert.equal(link.packets.at(-1).internal, 60)
   link.notify(new DataView(Uint8Array.of(120, 2, 48, 0, 48, 0).buffer))
   assert.deepEqual(link.packets.at(-1), { internal: 40, ambient: 40, battery: null })
 })

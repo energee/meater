@@ -12,7 +12,7 @@ function temperatures(value) {
   if (value.byteLength === 12) {
     // Pro packets run from tip to handle. The sixth reading is ambient.
     const sensors = Array.from({length: 5}, (_, i) => value.getInt16(i * 2, true) / 32);
-    return {internal: sensors[0], sensors, ambient: value.getInt16(10, true) / 32};
+    return {internal: Math.min(...sensors), sensors, ambient: value.getInt16(10, true) / 32};
   }
   if (value.byteLength >= 6 && value.byteLength <= 8) {
     const tip = value.getUint16(0, true);

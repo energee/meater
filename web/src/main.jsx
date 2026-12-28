@@ -30,7 +30,7 @@ function Dial({ point, target, unit }) {
   const fraction = point && target ? Math.max(0, Math.min(1, point.internal / target)) : 0
   const arc = 'M56 219 A122 122 0 1 1 244 219'
   return <Card>
-    <CardHeader className="justify-center"><CardTitle>{point?.sensors ? 'Tip temperature' : 'Internal temperature'}</CardTitle></CardHeader>
+    <CardHeader className="justify-center"><CardTitle>{point?.sensors ? 'Lowest internal temperature' : 'Internal temperature'}</CardTitle></CardHeader>
     <CardContent className="flex flex-1 flex-col justify-center gap-3">
       <div className="relative mx-auto w-full max-w-72">
         <svg viewBox="0 0 300 240" fill="none" strokeWidth="12" aria-hidden="true">
