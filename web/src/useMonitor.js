@@ -32,6 +32,7 @@ export function useMonitor() {
   const [device, setDevice] = useState(null)
   const [waiting, setWaiting] = useState(false)
   const [autoReconnect, setAutoReconnect] = useState(() => preference('retry') !== 'false')
+  const [unit, setUnit] = useState(() => preference('unit') === 'C' ? 'C' : 'F')
   const retryEnabled = useRef(autoReconnect)
   const active = useRef(null)
   const connection = useRef(null)
@@ -45,6 +46,11 @@ export function useMonitor() {
     setWaiting(false)
     if (active.current) setMode('ended')
     setReached(false)
+  }
+
+  function changeUnit(value) {
+    setUnit(value)
+    savePreference('unit', value)
   }
 
   function changeAutoReconnect(enabled) {
@@ -191,6 +197,6 @@ export function useMonitor() {
 
   return {
     session, mode, pending, waiting, error, storageError, reached,
-    device, autoReconnect, changeAutoReconnect, connect, stop, setTarget, view, reset,
+    device, unit, changeUnit, autoReconnect, changeAutoReconnect, connect, stop, setTarget, view, reset,
   }
 }

@@ -1,5 +1,7 @@
 import { useState } from 'react'
-import { Bell, History, Trash2 } from 'lucide-react'
+import { Bell, Trash2 } from 'lucide-react'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { Switch } from '@/components/ui/switch'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
@@ -7,6 +9,31 @@ import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { convert } from './HistoryChart'
 import { savedCooks, removeCook } from './cooks'
+
+export function Settings({ unit, changeUnit, autoReconnect, changeAutoReconnect }) {
+  return <Dialog>
+    <DialogTrigger render={<Button variant="ghost"/>}>Settings</DialogTrigger>
+    <DialogContent>
+      <DialogHeader>
+        <DialogTitle>Settings</DialogTitle>
+        <DialogDescription>Preferences apply to this browser.</DialogDescription>
+      </DialogHeader>
+      <FieldGroup>
+        <Field>
+          <FieldLabel id="unit-label">Temperature unit</FieldLabel>
+          <ToggleGroup aria-labelledby="unit-label" value={[unit]} onValueChange={([v]) => v && changeUnit(v)} variant="outline" spacing={0}>
+            <ToggleGroupItem value="F">Fahrenheit (°F)</ToggleGroupItem>
+            <ToggleGroupItem value="C">Celsius (°C)</ToggleGroupItem>
+          </ToggleGroup>
+        </Field>
+        <Field orientation="horizontal">
+          <Switch id="auto-reconnect" checked={autoReconnect} onCheckedChange={changeAutoReconnect}/>
+          <FieldLabel htmlFor="auto-reconnect">Auto-reconnect</FieldLabel>
+        </Field>
+      </FieldGroup>
+    </DialogContent>
+  </Dialog>
+}
 
 export function TargetDialog({ target, unit, onSave }) {
   const [open, setOpen] = useState(false)
@@ -62,7 +89,7 @@ export function CookHistory({ disabled, onView, onRemove }) {
   }
   return <Dialog open={open} onOpenChange={show}>
     <DialogTrigger disabled={disabled} render={<Button variant="ghost" aria-label="Cook history"/>}>
-      <History data-icon="inline-start"/><span className="hidden sm:inline">Cook history</span>
+      Cook history
     </DialogTrigger>
     <DialogContent>
       <DialogHeader><DialogTitle>Cook history</DialogTitle><DialogDescription>Saved in this browser only. Automatic reconnects continue the same cook.</DialogDescription></DialogHeader>

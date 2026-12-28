@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react'
 import { CartesianGrid, Line, LineChart, ReferenceLine, XAxis, YAxis } from 'recharts'
-import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from '@/components/ui/chart'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 
@@ -38,21 +37,14 @@ export function HistoryChart({ points, target, unit }) {
     }
     return result
   }, [points, range, unit])
-  return <Card className="min-w-0">
-    <CardHeader>
-      <CardTitle>Temperature history</CardTitle>
-      <CardAction>
-        <ToggleGroup aria-label="Chart range" variant="outline" size="sm" spacing={0} value={[range]} onValueChange={([v]) => v && setRange(v)}>
+  return <section aria-label="Temperature history" className="min-w-0">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-sm font-medium">Temperature history</h2>
+        <ToggleGroup aria-label="Chart range" size="sm" spacing={0} value={[range]} onValueChange={([v]) => v && setRange(v)}>
           {['15m', '1h', 'All'].map(v => <ToggleGroupItem key={v} value={v}>{v}</ToggleGroupItem>)}
         </ToggleGroup>
-      </CardAction>
-    </CardHeader>
-    <CardContent className="flex flex-1 flex-col gap-5">
-      <div className="flex flex-wrap gap-4 text-sm text-muted-foreground">
-        {Object.entries(series).map(([key, item]) => <span key={key} className="flex items-center gap-2"><i className="w-5 border-t-2" style={{ borderColor: item.color }}/>{item.label}</span>)}
-        {target != null && <span className="flex items-center gap-2"><i className="w-5 border-t border-dashed"/>Target</span>}
       </div>
-      <ChartContainer config={series} className="aspect-auto min-h-60 w-full flex-1">
+      <ChartContainer config={series} className="aspect-auto h-56 w-full sm:h-72">
         <LineChart data={data} margin={{ right: 12, top: 8 }}>
           <CartesianGrid vertical={false}/>
           <XAxis dataKey="time" type="number" domain={data.length === 1 ? [data[0].time - 60000, data[0].time] : ['dataMin', 'dataMax']} tickFormatter={clock.format} axisLine={false} tickLine={false} minTickGap={35} tickMargin={10}/>
@@ -62,6 +54,5 @@ export function HistoryChart({ points, target, unit }) {
           {keys.map(key => <Line key={key} dataKey={key} stroke={`var(--color-${key})`} strokeWidth={2.5} dot={data.length === 1} isAnimationActive={false}/>)}
         </LineChart>
       </ChartContainer>
-    </CardContent>
-  </Card>
+  </section>
 }

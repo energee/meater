@@ -1,23 +1,18 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Bluetooth, Battery, BellRing, CircleAlert, Flame, ShieldCheck, Smartphone } from 'lucide-react'
-import { Field, FieldLabel } from '@/components/ui/field'
-import { Switch } from '@/components/ui/switch'
+import { Bluetooth, Battery, BellRing, CircleAlert, Smartphone } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader } from '@/components/ui/empty'
 import { Separator } from '@/components/ui/separator'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Spinner } from '@/components/ui/spinner'
 import { useMonitor } from './useMonitor'
 import { estimate } from './cooks'
 import { HistoryChart, convert } from './HistoryChart'
-import { TargetDialog, CookHistory } from './Dialogs'
+import { TargetDialog, CookHistory, Settings } from './Dialogs'
 import './index.css'
 
-const labels = { idle: 'Not connected', live: 'Connected', reconnecting: 'Reconnecting…', demo: 'Sample cook', saved: 'Saved cook', ended: 'Disconnected' }
+const labels = { live: 'Connected', reconnecting: 'Reconnecting…', demo: 'Sample cook', saved: 'Saved cook', ended: 'Disconnected' }
 const available = Boolean(navigator.bluetooth)
 const clock = time => new Date(time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 const duration = ms => {
@@ -25,31 +20,25 @@ const duration = ms => {
   return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map(n => String(n).padStart(2, '0')).join(':')
 }
 
-function Dial({ point, target, unit }) {
-  const temp = value => value == null ? `—°${unit}` : `${convert(value, unit).toFixed(1)}°${unit}`
-  const fraction = point && target ? Math.max(0, Math.min(1, point.internal / target)) : 0
-  const arc = 'M56 219 A122 122 0 1 1 244 219'
-  return <Card>
-    <CardHeader className="justify-center"><CardTitle>Probe</CardTitle></CardHeader>
-    <CardContent className="flex flex-1 flex-col justify-center gap-3">
-      <div className="relative mx-auto w-full max-w-72">
-        <svg viewBox="0 0 300 240" fill="none" strokeWidth="12" aria-hidden="true">
-          <path d={arc} pathLength="100" stroke="var(--border)" strokeLinecap="round"/>
-          {fraction > 0 && <path d={arc} pathLength="100" stroke="var(--primary)" strokeLinecap="round" strokeDasharray={`${fraction * 100} 100`}/>}
-          <path d="M69 208 A105 105 0 1 1 231 208" stroke="var(--muted-foreground)" strokeWidth="5" pathLength="100" strokeDasharray=".2 1.796"/>
-        </svg>
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 pt-9">
-          <strong className="text-4xl font-semibold tracking-tight text-primary sm:text-[2.65rem]">{temp(point?.internal)}</strong>
-          <span className="text-sm text-muted-foreground">{target != null ? `Target ${temp(target)}` : point ? 'No target set' : 'Waiting for probe'}</span>
-        </div>
-      </div>
-      <Separator/>
-      <div className="flex flex-col items-center gap-2 pt-1">
-        <span className="text-lg font-medium">Ambient</span>
-        <strong className="text-4xl font-semibold tracking-tight text-chart-2 sm:text-[2.65rem]">{temp(point?.ambient)}</strong>
-      </div>
-    </CardContent>
-  </Card>
+function Readings({ point, target, unit }) {
+  const progress = target == null ? 0 : Math.max(0, Math.min(1, point.internal / target))
+  const arc = 'M4 70 A76 66 0 0 1 156 70'
+  const temperature = value => <>{convert(value, unit).toFixed(1)}<span>°{unit}</span></>
+  return <dl className="grid grid-cols-2 gap-4 text-center">
+    <div className="reading">
+      {target != null && <svg viewBox="0 0 160 74" aria-hidden="true" fill="none" strokeWidth="5" strokeLinecap="round">
+        <path d={arc} stroke="var(--border)"/>
+        {progress > 0 && <path d={arc} stroke="var(--chart-1)" pathLength="100" strokeDasharray={`${progress * 100} 100`}/>}
+      </svg>}
+      <dt>Probe</dt>
+      <dd className="temperature text-chart-1">{temperature(point.internal)}</dd>
+      {target != null && <dd className="mt-1 text-sm text-muted-foreground">Target {convert(target, unit).toFixed(1)}°{unit}</dd>}
+    </div>
+    <div className="reading">
+      <dt>Ambient</dt>
+      <dd className="temperature text-chart-2">{temperature(point.ambient)}</dd>
+    </div>
+  </dl>
 }
 
 function Timing({ session, live, stale }) {
@@ -57,17 +46,16 @@ function Timing({ session, live, stale }) {
   const remaining = estimate(session.points, session.target)
   const showEstimate = !stale && remaining != null
   const finished = !live && stale
-  return <Card><CardContent>
-    <dl className="grid gap-4 sm:grid-cols-3 sm:divide-x">
+  return <dl className="grid grid-cols-3 gap-2 border-t pt-4">
       {[
         ['Elapsed', duration(time - session.start)],
         finished ? ['Started', clock(session.start)] : ['Remaining', showEstimate ? duration(remaining) : live && !stale ? 'Calculating' : '—'],
         finished ? ['Last reading', clock(time)] : ['Estimated finish', showEstimate ? clock(time + remaining) : '—'],
-      ].map(([key, value]) => <div key={key} className="flex items-center justify-between sm:block sm:pl-5">
-        <dt className="text-sm text-muted-foreground">{key}</dt><dd className="text-xl font-medium sm:text-2xl">{value}</dd>
+      ].map(([key, value]) => <div key={key}>
+        <dt className="text-xs text-muted-foreground sm:text-sm">{key}</dt>
+        <dd className="mt-1 font-medium sm:text-2xl">{value}</dd>
       </div>)}
     </dl>
-  </CardContent></Card>
 }
 
 function ReadingAge({ time }) {
@@ -82,8 +70,7 @@ function ReadingAge({ time }) {
 
 function App() {
   const monitor = useMonitor()
-  const { session, mode, pending, waiting, device, error, storageError, reached } = monitor
-  const [unit, setUnit] = useState('F')
+  const { session, mode, pending, waiting, device, error, storageError, reached, unit } = monitor
   const [expired, setExpired] = useState(null)
   const reconnecting = mode === 'reconnecting'
   const live = mode === 'live' || reconnecting
@@ -103,19 +90,19 @@ function App() {
       device && <Button variant="outline" onClick={() => monitor.connect(true)}>Choose another probe</Button>}
   </>
   return <>
-    <header className="border-b">
-      <div className="mx-auto flex h-18 max-w-6xl items-center gap-3 px-4 sm:px-8">
-        <div className="mr-auto flex items-center gap-1.5 text-2xl font-semibold tracking-tight"><Flame className="size-7 fill-primary text-primary"/>Ember</div>
+    <header className="shell">
+      <nav className="flex h-16 items-center border-b" aria-label="Ember">
+        <span className="mr-auto text-xl font-semibold tracking-tight">Ember</span>
         <CookHistory disabled={live || pending} onView={monitor.view} onRemove={id => { if (session?.id === id) monitor.reset() }}/>
-        <ToggleGroup value={[unit]} onValueChange={([v]) => v && setUnit(v)} aria-label="Temperature unit" variant="outline" spacing={0}>
-          <ToggleGroupItem value="F">°F</ToggleGroupItem><ToggleGroupItem value="C">°C</ToggleGroupItem>
-        </ToggleGroup>
-      </div>
+        <Settings unit={unit} changeUnit={monitor.changeUnit} autoReconnect={monitor.autoReconnect} changeAutoReconnect={monitor.changeAutoReconnect}/>
+      </nav>
     </header>
-    <main className="mx-auto flex max-w-6xl flex-col gap-5 px-4 py-7 sm:px-8 sm:py-10">
-      <div className="flex flex-wrap items-center gap-3 pb-1">
-        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">{session?.name || 'Probe monitor'}</h1>
-        <Badge variant={live && !stale ? 'default' : 'secondary'}>{reconnecting && <Spinner/>}{stale && !reconnecting ? 'Stale reading' : labels[mode]}</Badge>
+    <main className="shell flex flex-col gap-5 py-6 sm:py-8">
+      {session && <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+        <h1 className="text-xl font-medium tracking-tight">{session.name}</h1>
+        <span className="flex items-center gap-2 text-sm text-muted-foreground">
+          {reconnecting && <Spinner/>}{stale && !reconnecting ? 'Stale reading' : labels[mode]}
+        </span>
         {point?.battery != null && (
           <span className="flex items-center gap-1 text-sm text-muted-foreground">
             <Battery aria-hidden="true">
@@ -125,15 +112,11 @@ function App() {
             <span className="sr-only">Battery level: </span>{point.battery}%
           </span>
         )}
-        {session && <div className="ml-auto flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
           {live ? <><TargetDialog target={session.target} unit={unit} onSave={monitor.setTarget}/><Button variant="outline" onClick={monitor.stop}><Smartphone data-icon="inline-start"/>Release to phone</Button></> :
             <><Button variant="ghost" disabled={pending} onClick={monitor.reset}>{mode === 'ended' ? 'End cook' : 'Close'}</Button>{available && connectControls}</>}
-        </div>}
-      </div>
-      {available && <Field orientation="horizontal">
-        <Switch id="auto-reconnect" checked={monitor.autoReconnect} onCheckedChange={monitor.changeAutoReconnect}/>
-        <FieldLabel htmlFor="auto-reconnect">Auto-reconnect</FieldLabel>
-      </Field>}
+        </div>
+      </div>}
       {waiting && <Alert><Bluetooth/><AlertTitle>Waiting for probe</AlertTitle>
         <AlertDescription>Close the MEATER app on your phone and keep the probe nearby. Ember will retry automatically.</AlertDescription>
       </Alert>}
@@ -146,23 +129,35 @@ function App() {
         <AlertDescription>Ember will keep trying this probe. Keep it nearby and this tab open. Alerts resume when readings return.</AlertDescription>
       </Alert> : stale && <Alert><CircleAlert/><AlertTitle>No new reading for over a minute. Check the probe and reconnect.</AlertTitle></Alert>}
       {reached && <Alert><BellRing/><AlertTitle>Target reached</AlertTitle><AlertDescription>Check the internal temperature before serving.</AlertDescription></Alert>}
-      <div className="grid gap-5 md:grid-cols-[minmax(18rem,1fr)_minmax(0,1.9fr)]">
-        <Dial point={point} target={session?.target} unit={unit}/>
-        {session ? <HistoryChart points={session.points} target={session.target} unit={unit}/> :
-          <Card className="max-md:order-first"><Empty>
-            <EmptyHeader>
-              <EmptyMedia variant="icon"><Bluetooth/></EmptyMedia>
-              <EmptyTitle>{available ? 'Connect your MEATER' : 'Web Bluetooth unavailable'}</EmptyTitle>
-              <EmptyDescription>{available ? 'Remove the probe from its charger and close the MEATER app. For Pro, choose MEATER+ or lowercase meater2, not the MEATER2 dock.' : 'Open this page in Chrome or Edge on a Mac or Windows PC, or Chrome on Android. Safari and iOS don’t support Web Bluetooth.'}</EmptyDescription>
-            </EmptyHeader>
-            <EmptyContent>{available && connectControls}<Button variant="outline" disabled={pending} onClick={() => monitor.view()}>View sample cook</Button></EmptyContent>
-          </Empty></Card>}
-      </div>
-      {session?.target != null && <Timing session={session} live={live} stale={stale || mode === 'ended' || mode === 'saved'}/>}
-      <footer className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
-        <span className="flex items-center gap-2"><ShieldCheck className="size-4"/>Readings stay in this browser</span>
-        {live ? <ReadingAge time={point.time}/> : <span>{mode === 'demo' ? 'Simulated temperatures' : point ? `Last reading ${new Date(point.time).toLocaleString()}` : 'Bluetooth only. No account needed.'}</span>}
-      </footer>
+      {session ? <>
+        <Readings point={point} target={session.target} unit={unit}/>
+        <Separator/>
+        <HistoryChart points={session.points} target={session.target} unit={unit}/>
+        {session.target != null && <Timing session={session} live={live} stale={stale || mode === 'ended' || mode === 'saved'}/>}
+        <footer className="text-sm text-muted-foreground">
+          {live ? <ReadingAge time={point.time}/> : mode === 'demo' ? 'Simulated temperatures' : `Last reading ${new Date(point.time).toLocaleString()}`}
+        </footer>
+      </> : <Empty className="mx-auto w-full max-w-2xl gap-8 px-0 py-12 md:px-0 md:py-20">
+        <svg viewBox="0 0 480 48" className="w-full max-w-md" aria-hidden="true">
+          <defs>
+            <linearGradient id="steel" x2="0" y2="1">
+              <stop stopColor="#888b90"/><stop offset=".28" stopColor="#fafafa"/>
+              <stop offset=".6" stopColor="#989da2"/><stop offset=".86" stopColor="#585b60"/><stop offset="1" stopColor="#bfc1c5"/>
+            </linearGradient>
+          </defs>
+          <path d="M8 24 42 16H462Q472 16 472 24T462 32H42Z" fill="url(#steel)"/>
+          <path d="M42 16 34 24 42 32 8 24Z" fill="#ffffff" opacity=".25"/>
+          <path d="M296 16v16m4-16v16" stroke="#353638" strokeWidth="2"/>
+          <rect x="356" y="15" width="99" height="18" rx="2" fill="#242527" stroke="#515356"/>
+          <path d="M358 19h95" stroke="#65676a"/>
+        </svg>
+        <EmptyHeader>
+          <h1 className="text-3xl font-medium tracking-tight">{available ? 'Connect your MEATER' : 'Web Bluetooth unavailable'}</h1>
+          <EmptyDescription>{available ? 'Remove the probe from its charger and close the MEATER app. For Pro, choose MEATER+ or lowercase meater2, not the MEATER2 dock.' : 'Open this page in Chrome or Edge on a Mac or Windows PC, or Chrome on Android. Safari and iOS don’t support Web Bluetooth.'}</EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent className="gap-3">{available && connectControls}<Button variant="ghost" disabled={pending} onClick={() => monitor.view()}>View sample cook</Button></EmptyContent>
+        <p className="text-sm text-muted-foreground">Readings stay in this browser. No account needed.</p>
+      </Empty>}
     </main>
   </>
 }
