@@ -12,6 +12,14 @@ function setup(t) {
   let attempts = 0
   let picks = 0
   let outcome = 'ready'
+  let probeState = null // null: no case characteristics, as on the original MEATER.
+  let signal = -25
+  const bytes = (...values) => new DataView(Uint8Array.from(values).buffer)
+  const state = { reads: 0, async readValue() { this.reads++; return bytes(probeState) } }
+  const rssi = { async readValue() { return new DataView(Int8Array.of(signal).buffer) } }
+  let caseBytes = [85, 0, 15]
+  const caseBattery = { async readValue() { return bytes(...caseBytes) } }
+  const battery = { async readValue() { return probeState === 8 ? bytes(0, 0, 0, 0, 0) : bytes(99, 188, 9, 0, 0) } }
   device.name = 'MEATER+'
   device.id = 'probe-id'
   device.gatt = {
@@ -26,12 +34,19 @@ function setup(t) {
     disconnect() { this.connected = false },
     async getPrimaryService() {
       return { async getCharacteristic(id) {
+        if (probeState !== null && id.startsWith('e03c')) return state
+        if (probeState !== null && id.startsWith('370a')) return rssi
+        if (probeState !== null && id.startsWith('22db')) {
+          if (!caseBytes) throw new DOMException('No case battery', 'NotFoundError')
+          return caseBattery
+        }
+        if (probeState !== null && id.startsWith('2adb')) return Object.assign(new EventTarget(), battery)
         if (!id.startsWith('7edd')) throw new Error('No battery')
         return temperature
       } }
     },
   }
-  temperature.readValue = async () => packet(40 + attempts)
+  temperature.readValue = async () => probeState === 8 ? bytes() : probeState === 1 ? packet(99) : packet(40 + attempts)
   temperature.startNotifications = async () => {
     if (outcome === 'setup-drop') drop()
   }
@@ -53,12 +68,19 @@ function setup(t) {
   const readings = []
   const packets = []
   const errors = []
+  const links = []
+  const charges = []
+  const weak = []
   return {
-    controller, drop, readings, errors, packets,
+    controller, drop, readings, errors, packets, links, charges, weak, state,
+    probe(value) { probeState = value },
+    signal(value) { signal = value },
+    chargeCase(...values) { caseBytes = values.length ? values : null },
     async connect({ saved, retry = true } = {}) {
       const selected = saved ? await rememberedProbe(saved) : await requestProbe()
       await connectProbe(selected, {
         onReading(p) { packets.push(p); readings.push(p.internal) },
+        onCase(status) { links.push(status.probe); charges.push(status.battery); weak.push(status.weak) },
         onRetry: () => retry,
         onError: e => errors.push(e.message),
         signal: controller.signal,
@@ -162,4 +184,82 @@ test('notifications arrive immediately and adjacent seconds retain separate char
   assert.deepEqual(link.readings, [41, 45, 46])
   assert.equal(bucket({ time: 1001 }), bucket({ time: 1999 }))
   assert.notEqual(bucket({ time: 1001 }), bucket({ time: 2001 }))
+})
+
+test('docking and lifting the probe are reported once each over one connection', async t => {
+  const link = setup(t)
+  link.probe(0)
+  await link.connect()
+  link.probe(8)
+  await link.advance(2000, 'ready')
+  await link.advance(2000, 'ready')
+  link.probe(0)
+  await link.advance(2000, 'ready')
+  assert.deepEqual(link.links, ['linked', 'docked', 'linked'])
+  assert.equal(link.state.reads, 4)
+  assert.deepEqual(link.stats(), { attempts: 1, picks: 1, connected: true })
+  link.controller.abort()
+  await link.advance(10000, 'ready')
+  assert.equal(link.state.reads, 4)
+})
+
+test('a docked case connects without a temperature and resumes when the probe is lifted', async t => {
+  const link = setup(t)
+  link.probe(8)
+  await link.connect()
+  assert.deepEqual(link.errors, [])
+  assert.deepEqual(link.links, ['docked'])
+  assert.deepEqual(link.readings, [])
+  link.notify(45)
+  assert.deepEqual(link.readings, [45])
+  assert.equal(link.packets[0].battery, null) // The case sends zeros, not an empty battery.
+})
+
+test('the case battery is reported when it changes, and invalid levels are ignored', async t => {
+  const link = setup(t)
+  link.probe(0)
+  await link.connect()
+  link.chargeCase(85, 0, 128) // Only the first byte is the level. The last changes while charging.
+  await link.advance(2000, 'ready')
+  link.chargeCase(84, 0, 15)
+  await link.advance(2000, 'ready')
+  link.chargeCase(255, 0, 0)
+  await link.advance(2000, 'ready')
+  assert.deepEqual(link.charges, [85, 84, null])
+})
+
+test('docking is still reported by a case without a battery level', async t => {
+  const link = setup(t)
+  link.probe(8)
+  link.chargeCase()
+  await link.connect()
+  assert.deepEqual(link.links, ['docked'])
+  assert.deepEqual(link.charges, [null])
+})
+
+test('readings the case repeats after losing the probe are never shown as live', async t => {
+  const link = setup(t)
+  link.probe(1)
+  await link.connect()
+  link.notify(99)
+  assert.deepEqual(link.readings, [])
+  link.probe(0)
+  await link.advance(2000, 'ready')
+  link.notify(45)
+  link.probe(7)
+  await link.advance(2000, 'ready')
+  link.notify(45)
+  assert.deepEqual(link.links, ['lost', 'linked', 'flat'])
+  assert.deepEqual(link.readings, [45])
+})
+
+test('a weak probe signal is reported without flickering near the limit', async t => {
+  const link = setup(t)
+  link.probe(0)
+  await link.connect()
+  for (const dbm of [-86, -83, -86, -79, -83, -127]) { // The case sends -127 when it has no signal reading.
+    link.signal(dbm)
+    await link.advance(2000, 'ready')
+  }
+  assert.deepEqual(link.weak, [false, true, false])
 })

@@ -7,17 +7,43 @@ import { Separator } from '@/components/ui/separator'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Spinner } from '@/components/ui/spinner'
 import { useMonitor } from './useMonitor'
-import { estimate } from './cooks'
+import { estimate, pullEstimate } from './cooks'
 import { HistoryChart, convert } from './HistoryChart'
 import { TargetDialog, CookHistory, Settings } from './Dialogs'
 import './index.css'
 
 const labels = { live: 'Connected', reconnecting: 'Reconnecting…', demo: 'Sample cook', saved: 'Saved cook', ended: 'Disconnected' }
+// Why the case has no live readings, by its link to the probe.
+const notices = {
+  docked: { label: 'Docked', title: 'Probe is in its case', text: 'Readings and alerts resume when you take the probe out.' },
+  // The case reports the probe as lost for the first few seconds of every connection.
+  searching: { label: 'Looking for probe…', title: 'The case is looking for the probe', text: 'Keep them close together. This usually takes a few seconds.' },
+  lost: { label: 'Probe out of reach', title: 'The case can’t hear the probe', text: 'Move the case closer to the probe. Readings and alerts resume when it reconnects.' },
+  flat: { label: 'Probe battery empty', title: 'The probe’s battery is empty', text: 'Put the probe in its case to charge. Readings and alerts are paused.' },
+}
 const available = Boolean(navigator.bluetooth)
 const clock = time => new Date(time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 const duration = ms => {
   const seconds = Math.max(0, Math.floor(ms / 1000))
   return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map(n => String(n).padStart(2, '0')).join(':')
+}
+
+function Charge({ label, level }) {
+  if (level == null) return null
+  return <span className="flex items-center gap-1 text-sm text-muted-foreground">
+    <Battery aria-hidden="true">
+      <rect x="4" y="8" width={12 * level / 100} height="8" rx="0.75"
+        stroke="none" fill={level <= 20 ? 'var(--destructive)' : 'currentColor'}/>
+    </Battery>
+    <span>{label}<span className="sr-only"> battery</span> {level}%</span>
+  </span>
+}
+
+function takeOutTime(session, stale) {
+  const wait = stale ? null : pullEstimate(session.points, session.target)
+  if (wait == null) return '—'
+  if (wait === 0) return 'Now'
+  return clock(session.points.at(-1).time + wait)
 }
 
 function Readings({ point, target, unit }) {
@@ -46,10 +72,12 @@ function Timing({ session, live, stale }) {
   const remaining = estimate(session.points, session.target)
   const showEstimate = !stale && remaining != null
   const finished = !live && stale
-  return <dl className="grid grid-cols-3 gap-2 border-t pt-4">
+  const showTakeOut = !finished && session.points.at(-1).sensors
+  return <dl className={`grid gap-x-2 gap-y-4 border-t pt-4 ${showTakeOut ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'}`}>
       {[
         ['Elapsed', duration(time - session.start)],
         finished ? ['Started', clock(session.start)] : ['Remaining', showEstimate ? duration(remaining) : live && !stale ? 'Calculating' : '—'],
+        ...(showTakeOut ? [['Take out to rest', takeOutTime(session, stale)]] : []),
         finished ? ['Last reading', clock(time)] : ['Estimated finish', showEstimate ? clock(time + remaining) : '—'],
       ].map(([key, value]) => <div key={key}>
         <dt className="text-xs text-muted-foreground sm:text-sm">{key}</dt>
@@ -70,12 +98,13 @@ function ReadingAge({ time }) {
 
 function App() {
   const monitor = useMonitor()
-  const { session, mode, pending, waiting, device, error, storageError, reached, unit } = monitor
+  const { session, mode, pending, waiting, caseStatus, device, error, storageError, reached, unit } = monitor
   const [expired, setExpired] = useState(null)
   const reconnecting = mode === 'reconnecting'
   const live = mode === 'live' || reconnecting
   const point = session?.points.at(-1)
-  const stale = reconnecting || (live && expired === point.time)
+  const notice = notices[pending && caseStatus?.probe === 'lost' ? 'searching' : caseStatus?.probe]
+  const stale = Boolean(notice) || reconnecting || (live && expired === point.time)
   useEffect(() => {
     if (!live) return
     const timer = setTimeout(() => setExpired(point.time), 60000)
@@ -84,7 +113,7 @@ function App() {
   const connectControls = <>
     <Button disabled={pending || !available} onClick={() => monitor.connect()} size="lg">
       {pending ? <Spinner data-icon="inline-start"/> : <Bluetooth data-icon="inline-start"/>}
-      {waiting ? 'Waiting for probe…' : pending ? 'Connecting…' : device ? `Reconnect ${device.name || 'probe'}` : 'Connect probe'}
+      {notice?.label ?? (waiting ? 'Waiting for probe…' : pending ? 'Connecting…' : device ? `Reconnect ${device.name || 'probe'}` : 'Connect probe')}
     </Button>
     {pending ? <Button variant="outline" onClick={monitor.stop}>Cancel</Button> :
       device && <Button variant="outline" onClick={() => monitor.connect(true)}>Choose another probe</Button>}
@@ -101,23 +130,20 @@ function App() {
       {session && <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
         <h1 className="text-xl font-medium tracking-tight">{session.name}</h1>
         <span className="flex items-center gap-2 text-sm text-muted-foreground">
-          {reconnecting && <Spinner/>}{stale && !reconnecting ? 'Stale reading' : labels[mode]}
+          {reconnecting && !notice && <Spinner/>}{notice?.label ?? (stale && !reconnecting ? 'Stale reading' : labels[mode])}
         </span>
-        {point?.battery != null && (
-          <span className="flex items-center gap-1 text-sm text-muted-foreground">
-            <Battery aria-hidden="true">
-              <rect x="4" y="8" width={12 * point.battery / 100} height="8" rx="0.75"
-                stroke="none" fill={point.battery <= 20 ? 'var(--destructive)' : 'currentColor'}/>
-            </Battery>
-            <span className="sr-only">Battery level: </span>{point.battery}%
-          </span>
-        )}
+        <Charge label="Probe" level={point.battery}/>
+        <Charge label="Case" level={caseStatus?.battery}/>
         <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
           {live ? <><TargetDialog target={session.target} unit={unit} onSave={monitor.setTarget}/><Button variant="outline" onClick={monitor.stop}><Smartphone data-icon="inline-start"/>Release to phone</Button></> :
             <><Button variant="ghost" disabled={pending} onClick={monitor.reset}>{mode === 'ended' ? 'End cook' : 'Close'}</Button>{available && connectControls}</>}
         </div>
       </div>}
-      {waiting && <Alert><Bluetooth/><AlertTitle>Waiting for probe</AlertTitle>
+      {notice && <Alert><Bluetooth/><AlertTitle>{notice.title}</AlertTitle><AlertDescription>{notice.text}</AlertDescription></Alert>}
+      {caseStatus?.weak && !notice && !reconnecting && <Alert><Bluetooth/><AlertTitle>Weak probe signal</AlertTitle>
+        <AlertDescription>Move the case closer to the probe, or you may lose readings and alerts.</AlertDescription>
+      </Alert>}
+      {waiting && !notice && <Alert><Bluetooth/><AlertTitle>Waiting for probe</AlertTitle>
         <AlertDescription>Close the MEATER app on your phone and keep the probe nearby. Ember will retry automatically.</AlertDescription>
       </Alert>}
       {mode === 'ended' && !pending && !error && <Alert><Smartphone/><AlertTitle>Probe released</AlertTitle>
@@ -125,9 +151,9 @@ function App() {
       </Alert>}
       {error && <Alert variant="destructive"><CircleAlert/><AlertTitle>Connection or storage problem</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
       {storageError && <Alert><CircleAlert/><AlertTitle>History unavailable</AlertTitle><AlertDescription>Allow browser storage to save new readings. Live readings still work.</AlertDescription></Alert>}
-      {reconnecting ? <Alert><Bluetooth/><AlertTitle>Connection lost. Showing the last reading.</AlertTitle>
+      {!notice && (reconnecting ? <Alert><Bluetooth/><AlertTitle>Connection lost. Showing the last reading.</AlertTitle>
         <AlertDescription>Ember will keep trying this probe. Keep it nearby and this tab open. Alerts resume when readings return.</AlertDescription>
-      </Alert> : stale && <Alert><CircleAlert/><AlertTitle>No new reading for over a minute. Check the probe and reconnect.</AlertTitle></Alert>}
+      </Alert> : stale && <Alert><CircleAlert/><AlertTitle>No new reading for over a minute. Check the probe and reconnect.</AlertTitle></Alert>)}
       {reached && <Alert><BellRing/><AlertTitle>Target reached</AlertTitle><AlertDescription>Check the internal temperature before serving.</AlertDescription></Alert>}
       {session ? <>
         <Readings point={point} target={session.target} unit={unit}/>
@@ -153,7 +179,7 @@ function App() {
         </svg>
         <EmptyHeader>
           <h1 className="text-3xl font-medium tracking-tight">{available ? 'Connect your MEATER' : 'Web Bluetooth unavailable'}</h1>
-          <EmptyDescription>{available ? 'Remove the probe from its charger and close the MEATER app. For Pro, choose MEATER+ or lowercase meater2, not the MEATER2 dock.' : 'Open this page in Chrome or Edge on a Mac or Windows PC, or Chrome on Android. Safari and iOS don’t support Web Bluetooth.'}</EmptyDescription>
+          <EmptyDescription>{available ? 'Take the probe out of its case and close the MEATER app. For Pro, choose MEATER+ or lowercase meater2 (the case), not MEATER2 (the probe).' : 'Open this page in Chrome or Edge on a Mac or Windows PC, or Chrome on Android. Safari and iOS don’t support Web Bluetooth.'}</EmptyDescription>
         </EmptyHeader>
         <EmptyContent className="gap-3">{available && connectControls}<Button variant="ghost" disabled={pending} onClick={() => monitor.view()}>View sample cook</Button></EmptyContent>
         <p className="text-sm text-muted-foreground">Readings stay in this browser. No account needed.</p>

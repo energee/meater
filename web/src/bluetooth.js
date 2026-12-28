@@ -2,10 +2,21 @@ const SERVICES = [
   'a75cc7fc-c956-488f-ac2a-2dbc08b63a04', // MEATER / MEATER+
   'c9e2746c-59f1-4e54-a0dd-e1e54555cf8b', // MEATER Pro / MEATER 2 Plus
 ];
-// The Pro charging dock also advertises as MEATER2, but has no temperature sensor.
-const DOCK = 'dcbb67ca-64fb-41a3-99d1-5d9fd8cf33ca';
+// We connect to the Pro's case (MEATER+), which relays its probe. The probe's own radio
+// also advertises, as MEATER2, but it only talks to the case.
+const PROBE_RADIO = 'dcbb67ca-64fb-41a3-99d1-5d9fd8cf33ca';
 const TEMPERATURE = '7edda774-045e-4bbf-909b-45d1991a2876';
 const BATTERY = '2adb4877-68d8-4884-bd3c-d83853bf27b8';
+// Only the Pro case has these, each in its first byte: how the probe is linked to it, its
+// own battery percentage and how strongly it hears the probe.
+// Meanings: github.com/jiskim/hacs-govee-h5055a, meater.py.
+const PROBE_STATE = 'e03c6ccc-2aa7-40a4-8a66-c98b599b737a';
+const CASE_BATTERY = '22db81c4-d125-4e8f-99a4-3609e4c9a017';
+const PROBE_SIGNAL = '370aabe7-4837-4bee-aadc-cd1836dbce53';
+// Any other value is a working link, a brief setup step or a firmware update.
+const PROBE_LINKS = {1: 'lost', 2: 'lost', 7: 'flat', 8: 'docked', 10: 'lost', 11: 'lost'};
+// ponytail: an unmeasured guess in dBm. Set it from real drops with the probe in the grill.
+const WEAK_SIGNAL = -85;
 
 // Packet formats: github.com/the-component-factory/python-meater-ble, parser.py.
 function temperatures(value) {
@@ -25,9 +36,22 @@ function temperatures(value) {
 }
 
 function batteryLevel(value) {
-  if (value.byteLength === 5) return Math.min(100, value.getUint8(0));
+  // The Pro case sends zeros while it has no battery reading from the probe.
+  if (value.byteLength === 5) return Math.min(100, value.getUint8(0)) || null;
   if (value.byteLength >= 2) return Math.min(100, value.getUint16(0, true) * 10);
   return null;
+}
+
+function caseLevel(value) {
+  const level = value.byteLength ? value.getUint8(0) : null;
+  return level > 100 ? null : level; // Above 100 means the case has no valid level.
+}
+
+function isWeak(value, wasWeak) {
+  const dbm = value.getInt8(0);
+  if (dbm >= 0 || dbm === -127) return false; // The case has no signal reading.
+  // Clearing takes 5 dBm more, so the warning does not flicker near the limit.
+  return dbm < (wasWeak ? WEAK_SIGNAL + 5 : WEAK_SIGNAL);
 }
 
 export async function rememberedProbe(id) {
@@ -47,12 +71,12 @@ export async function requestProbe() {
       ...SERVICES.map(service => ({services: [service]})),
       {name: 'MEATER'}, {name: 'MEATER+'}, {name: 'meater2'},
     ],
-    exclusionFilters: [{services: [DOCK]}],
+    exclusionFilters: [{services: [PROBE_RADIO]}],
     optionalServices: SERVICES,
   });
 }
 
-export async function connectProbe(device, {signal, onReading, onRetry, onError}) {
+export async function connectProbe(device, {signal, onReading, onCase, onRetry, onError}) {
   let retryTimer;
   let delay = 1000;
 
@@ -70,7 +94,7 @@ export async function connectProbe(device, {signal, onReading, onRetry, onError}
   async function subscribe() {
     if (signal.aborted) return;
     try {
-      await openConnection(device, onReading, retry, signal);
+      await openConnection(device, onReading, onCase, retry, signal);
       delay = 1000;
     } catch (error) {
       retry(error);
@@ -82,21 +106,27 @@ export async function connectProbe(device, {signal, onReading, onRetry, onError}
 }
 
 // Every GATT connection needs fresh services, characteristics and listeners.
-async function openConnection(device, onReading, onDisconnect, signal) {
+async function openConnection(device, onReading, onCase, onDisconnect, signal) {
   const name = device.name || 'MEATER probe';
   let server;
   let temperature;
   let battery;
+  let state;
+  let caseBattery;
+  let signalStrength;
+  let caseStatus;
   let reading;
   let level = null;
   let ready = false;
   let closed = false;
   let timer;
+  let pollTimer;
   let rejectSetup;
   const interrupted = new Promise((resolve, reject) => { rejectSetup = reject; });
 
   function cleanup() {
     clearTimeout(timer);
+    clearTimeout(pollTimer);
     signal.removeEventListener('abort', cancel);
     device.removeEventListener('gattserverdisconnected', dropped);
     temperature?.removeEventListener('characteristicvaluechanged', temperatureChanged);
@@ -135,8 +165,30 @@ async function openConnection(device, onReading, onDisconnect, signal) {
     return result;
   }
 
+  async function findOptional(service, uuid) {
+    try {
+      return await step(service.getCharacteristic(uuid));
+    } catch {
+      ensureConnected();
+      return null;
+    }
+  }
+
+  async function readOptional(characteristic) {
+    try {
+      return await characteristic?.readValue() ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  // Without a probe, the case can keep repeating the last temperatures it heard.
+  function repeating() {
+    return ['lost', 'flat'].includes(caseStatus?.probe);
+  }
+
   function temperatureChanged(event) {
-    if (closed) return;
+    if (closed || repeating()) return;
     const next = temperatures(event.target.value);
     if (!next) return;
     reading = next;
@@ -147,6 +199,29 @@ async function openConnection(device, onReading, onDisconnect, signal) {
     if (closed) return;
     const next = batteryLevel(event.target.value);
     if (next !== null) level = next;
+  }
+
+  // Soon after docking, the case drops the link and stays silent until the probe is lifted
+  // out. Polling learns that it was docked, not lost, before that happens.
+  async function pollCase() {
+    try {
+      const link = await state.readValue();
+      const charge = await readOptional(caseBattery);
+      const strength = await readOptional(signalStrength);
+      const next = {
+        probe: PROBE_LINKS[link.getUint8(0)] ?? 'linked',
+        battery: charge && caseLevel(charge),
+        weak: strength !== null && isWeak(strength, caseStatus?.weak),
+      };
+      if (closed) return;
+      if (Object.keys(next).some(key => next[key] !== caseStatus?.[key])) {
+        caseStatus = next;
+        onCase(caseStatus);
+      }
+    } catch {
+      // One failed read is harmless. A real drop fires gattserverdisconnected.
+    }
+    if (!closed) pollTimer = setTimeout(pollCase, 2000);
   }
 
   signal.addEventListener('abort', cancel, {once: true});
@@ -168,13 +243,15 @@ async function openConnection(device, onReading, onDisconnect, signal) {
         ensureConnected();
         if (error.name !== 'NotFoundError') throw error;
         if (uuid === SERVICES[SERVICES.length - 1]) {
-          throw new Error('No probe service found. Choose MEATER+ or meater2 rather than the MEATER2 charging dock', {cause: error});
+          throw new Error('No probe service found. Choose MEATER+ or meater2 rather than MEATER2, which only talks to its case', {cause: error});
         }
       }
     }
     temperature = await step(service.getCharacteristic(TEMPERATURE));
-    reading = temperatures(await step(temperature.readValue()));
-    if (!reading) throw new Error('The probe returned an unsupported temperature packet.');
+    const packet = await step(temperature.readValue());
+    reading = temperatures(packet);
+    // The case sends an empty packet while the probe is docked or still linking to it.
+    if (!reading && packet.byteLength) throw new Error('The probe returned an unsupported temperature packet.');
     temperature.addEventListener('characteristicvaluechanged', temperatureChanged);
     await step(temperature.startNotifications());
 
@@ -195,10 +272,15 @@ async function openConnection(device, onReading, onDisconnect, signal) {
       ensureConnected();
     }
 
+    state = await findOptional(service, PROBE_STATE);
+    caseBattery = await findOptional(service, CASE_BATTERY);
+    signalStrength = await findOptional(service, PROBE_SIGNAL);
+    if (state) await step(pollCase());
+
     ensureConnected();
     clearTimeout(timer);
     ready = true;
-    onReading({...reading, battery: level});
+    if (reading && !repeating()) onReading({...reading, battery: level});
   } catch (error) {
     disconnect();
     const reason = String(error.message || error).replace(/\.$/, '');

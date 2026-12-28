@@ -47,20 +47,33 @@ export async function removeCook(id) {
 }
 
 // Use only the latest uninterrupted five minutes of heating, not ambient heat.
-export function estimate(points, target) {
+export function estimate(points, target, temperature = point => point.internal) {
   const last = points.at(-1)
   if (!last || target == null) return null
-  if (last.internal >= target) return 0
+  const current = temperature(last)
+  if (current >= target) return 0
   let first = last
   for (let i = points.length - 2; i >= 0; i--) {
     const point = points[i]
     if (last.time - point.time > 300000 || first.time - point.time > 60000) break
     first = point
   }
-  const rise = last.internal - first.internal
+  const rise = current - temperature(first)
   const elapsed = last.time - first.time
   if (elapsed < 120000 || rise < 0.5) return null
-  return Math.ceil((target - last.internal) * elapsed / rise)
+  return Math.ceil((target - current) * elapsed / rise)
+}
+
+// Off the heat, the meat evens out: its coldest spot climbs towards the average. So take it
+// out when the average of the sensors in the meat reaches the target.
+// ponytail: assumes the full climb. Scale it down if real rests fall short of the target.
+export function pullEstimate(points, target) {
+  const last = points.at(-1)
+  if (!last?.sensors) return null
+  // A sensor within 8°C of ambient is outside the meat and would make this too early.
+  const inside = last.sensors.flatMap((value, i) => value <= last.ambient - 8 ? [i] : [])
+  if (!inside.length) return null
+  return estimate(points, target, point => inside.reduce((sum, i) => sum + point.sensors[i], 0) / inside.length)
 }
 
 export function example() {

@@ -31,6 +31,8 @@ export function useMonitor() {
   const [reached, setReached] = useState(false)
   const [device, setDevice] = useState(null)
   const [waiting, setWaiting] = useState(false)
+  // Stays set through a dropped link: the case goes silent until the probe is lifted out.
+  const [caseStatus, setCaseStatus] = useState(null)
   const [autoReconnect, setAutoReconnect] = useState(() => preference('retry') !== 'false')
   const [unit, setUnit] = useState(() => preference('unit') === 'C' ? 'C' : 'F')
   const retryEnabled = useRef(autoReconnect)
@@ -44,6 +46,7 @@ export function useMonitor() {
     connection.current = null
     setPending(false)
     setWaiting(false)
+    setCaseStatus(null)
     if (active.current) setMode('ended')
     setReached(false)
   }
@@ -129,6 +132,7 @@ export function useMonitor() {
           update(active.current, reading)
           setMode('live')
         },
+        onCase: setCaseStatus,
         onRetry() {
           if (!retryEnabled.current) return false
           if (started) setMode('reconnecting')
@@ -196,7 +200,7 @@ export function useMonitor() {
   }
 
   return {
-    session, mode, pending, waiting, error, storageError, reached,
+    session, mode, pending, waiting, caseStatus, error, storageError, reached,
     device, unit, changeUnit, autoReconnect, changeAutoReconnect, connect, stop, setTarget, view, reset,
   }
 }
