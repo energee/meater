@@ -112,7 +112,7 @@ function App() {
             <EmptyHeader>
               <EmptyMedia variant="icon"><Bluetooth/></EmptyMedia>
               <EmptyTitle>{available ? 'Connect your MEATER' : 'Web Bluetooth unavailable'}</EmptyTitle>
-              <EmptyDescription>{available ? 'Take the probe out of its charger and disconnect the MEATER app or Block. Select the probe in the Bluetooth picker.' : 'Open this page in Chrome or Edge on a Mac or Windows PC, or Chrome on Android. Safari and iOS don’t support Web Bluetooth.'}</EmptyDescription>
+              <EmptyDescription>{available ? 'Remove the probe from its charger and close the MEATER app. For Pro, choose MEATER+ or lowercase meater2, not the MEATER2 dock.' : 'Open this page in Chrome or Edge on a Mac or Windows PC, or Chrome on Android. Safari and iOS don’t support Web Bluetooth.'}</EmptyDescription>
             </EmptyHeader>
             <EmptyContent>{available && connectButton}<Button variant="outline" disabled={pending} onClick={() => monitor.view()}>View sample cook</Button></EmptyContent>
           </Empty></Card>}

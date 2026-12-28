@@ -2,6 +2,8 @@ const SERVICES = [
   'a75cc7fc-c956-488f-ac2a-2dbc08b63a04', // MEATER / MEATER+
   'c9e2746c-59f1-4e54-a0dd-e1e54555cf8b', // MEATER Pro / MEATER 2 Plus
 ];
+// The Pro charging dock also advertises as MEATER2, but has no temperature sensor.
+const DOCK = 'dcbb67ca-64fb-41a3-99d1-5d9fd8cf33ca';
 const TEMPERATURE = '7edda774-045e-4bbf-909b-45d1991a2876';
 const BATTERY = '2adb4877-68d8-4884-bd3c-d83853bf27b8';
 
@@ -33,7 +35,11 @@ export async function connectProbe(onReading, onDisconnect) {
 
   // Keep the chooser before any await: requestDevice needs the click's user activation.
   const device = await navigator.bluetooth.requestDevice({
-    filters: [...SERVICES.map(service => ({services: [service]})), {namePrefix: 'MEATER'}],
+    filters: [
+      ...SERVICES.map(service => ({services: [service]})),
+      {name: 'MEATER'}, {name: 'MEATER+'}, {name: 'meater2'},
+    ],
+    exclusionFilters: [{services: [DOCK]}],
     optionalServices: SERVICES,
   });
   const name = device.name || 'MEATER probe';
@@ -117,8 +123,9 @@ export async function connectProbe(onReading, onDisconnect) {
         break;
       } catch (error) {
         ensureConnected();
+        if (error.name !== 'NotFoundError') throw error;
         if (uuid === SERVICES[SERVICES.length - 1]) {
-          throw new Error('This device has no supported MEATER probe service.', {cause: error});
+          throw new Error('No probe service found. Choose MEATER+ or meater2 rather than the MEATER2 charging dock', {cause: error});
         }
       }
     }
@@ -152,6 +159,7 @@ export async function connectProbe(onReading, onDisconnect) {
     return {name, disconnect};
   } catch (error) {
     disconnect();
-    throw new Error(`Could not connect to ${name}: ${error.message || error}. Keep the probe nearby and close any other app connected to it.`, {cause: error});
+    const reason = String(error.message || error).replace(/\.$/, '');
+    throw new Error(`Could not connect to ${name}: ${reason}. Keep the probe nearby and close any other app connected to it.`, {cause: error});
   }
 }

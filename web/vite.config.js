@@ -12,6 +12,8 @@ export default defineConfig({
     injectRegister: 'script',
     workbox: {
       cacheId: 'ember-meater',
+      skipWaiting: true,
+      clientsClaim: true,
       navigateFallback: '/meater/index.html',
       globPatterns: ['**/*.{html,js,css,png,woff2,webmanifest}'],
     },
