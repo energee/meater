@@ -131,16 +131,6 @@ function Timing({ session, live, stale }) {
     </dl>
 }
 
-function ReadingAge({ time }) {
-  const [now, setNow] = useState(Date.now)
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [])
-  const age = Math.max(0, Math.floor((now - time) / 1000))
-  return <span>Last reading {age ? `${age}s ago` : 'just now'}</span>
-}
-
 function App() {
   const monitor = useMonitor()
   const { session, mode, pending, waiting, caseStatus, device, error, storageError, unit } = monitor
@@ -209,9 +199,9 @@ function App() {
         <Separator/>
         <HistoryChart points={session.points} target={session.target} unit={unit}/>
         {session.target != null && !session.restUntil && <Timing session={session} live={live} stale={stale || mode === 'ended' || mode === 'saved'}/>}
-        <footer className="text-sm text-muted-foreground">
-          {live ? <ReadingAge time={point.time}/> : mode === 'demo' ? 'Simulated temperatures' : `Last reading ${new Date(point.time).toLocaleString()}`}
-        </footer>
+        {(!live || stale) && <footer className="text-sm text-muted-foreground">
+          {mode === 'demo' ? 'Simulated temperatures' : `Last reading ${new Date(point.time).toLocaleString()}`}
+        </footer>}
       </> : <Empty className="mx-auto w-full max-w-2xl gap-8 px-0 py-12 md:px-0 md:py-20">
         <svg viewBox="0 0 480 48" className="w-full max-w-md" aria-hidden="true">
           <defs>
