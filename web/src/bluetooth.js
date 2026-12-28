@@ -1,0 +1,157 @@
+const SERVICES = [
+  'a75cc7fc-c956-488f-ac2a-2dbc08b63a04', // MEATER / MEATER+
+  'c9e2746c-59f1-4e54-a0dd-e1e54555cf8b', // MEATER Pro / MEATER 2 Plus
+];
+const TEMPERATURE = '7edda774-045e-4bbf-909b-45d1991a2876';
+const BATTERY = '2adb4877-68d8-4884-bd3c-d83853bf27b8';
+
+// Packet formats: github.com/the-component-factory/python-meater-ble, parser.py.
+function temperatures(value) {
+  if (value.byteLength === 12) {
+    return {internal: value.getInt16(0, true) / 32, ambient: value.getInt16(10, true) / 32};
+  }
+  if (value.byteLength >= 6 && value.byteLength <= 8) {
+    const tip = value.getUint16(0, true);
+    const handle = value.getUint16(2, true);
+    const offset = Math.min(48, value.getUint16(4, true));
+    const ambient = tip + Math.max(0, Math.floor((handle - offset) * 16 * 589 / 1487));
+    return {internal: (tip + 8) / 16, ambient: (ambient + 8) / 16};
+  }
+  return null;
+}
+
+function batteryLevel(value) {
+  if (value.byteLength === 5) return Math.min(100, value.getUint8(0));
+  if (value.byteLength >= 2) return Math.min(100, value.getUint16(0, true) * 10);
+  return null;
+}
+
+export async function connectProbe(onReading, onDisconnect) {
+  if (!globalThis.navigator?.bluetooth) {
+    throw new Error('Web Bluetooth is unavailable. Open this HTTPS page in Chrome or Edge on a Bluetooth-capable device.');
+  }
+
+  // Keep the chooser before any await: requestDevice needs the click's user activation.
+  const device = await navigator.bluetooth.requestDevice({
+    filters: [...SERVICES.map(service => ({services: [service]})), {namePrefix: 'MEATER'}],
+    optionalServices: SERVICES,
+  });
+  const name = device.name || 'MEATER probe';
+  let server;
+  let temperature;
+  let battery;
+  let reading;
+  let level = null;
+  let ready = false;
+  let closed = false;
+  let timer;
+  let rejectSetup;
+  const interrupted = new Promise((resolve, reject) => { rejectSetup = reject; });
+
+  function cleanup() {
+    clearTimeout(timer);
+    device.removeEventListener('gattserverdisconnected', dropped);
+    temperature?.removeEventListener('characteristicvaluechanged', temperatureChanged);
+    battery?.removeEventListener('characteristicvaluechanged', batteryChanged);
+    if (device.gatt?.connected) device.gatt.disconnect();
+  }
+
+  function disconnect() {
+    if (closed) return;
+    closed = true;
+    cleanup();
+  }
+
+  function dropped() {
+    if (closed) return;
+    const error = new Error(`${name} disconnected. Keep the probe nearby and reconnect; close the MEATER app if it is using the probe.`);
+    closed = true;
+    cleanup();
+    if (ready) onDisconnect(error);
+    else rejectSetup(error);
+  }
+
+  function ensureConnected() {
+    if (closed || (server && !server.connected)) {
+      throw new Error(`${name} disconnected while connecting. Keep it nearby and try again.`);
+    }
+  }
+
+  async function step(operation) {
+    const result = await Promise.race([operation, interrupted]);
+    ensureConnected();
+    return result;
+  }
+
+  function temperatureChanged(event) {
+    if (closed) return;
+    const next = temperatures(event.target.value);
+    if (!next) return;
+    reading = next;
+    if (ready) onReading({...reading, battery: level});
+  }
+
+  function batteryChanged(event) {
+    if (closed) return;
+    const next = batteryLevel(event.target.value);
+    if (next !== null) level = next;
+  }
+
+  device.addEventListener('gattserverdisconnected', dropped);
+  timer = setTimeout(() => {
+    rejectSetup(new Error(`Timed out reading ${name}. Keep the probe nearby, close the MEATER app, and try again.`));
+    disconnect();
+  }, 15000);
+
+  try {
+    if (!device.gatt) throw new Error('This device does not expose a Bluetooth GATT server.');
+    server = await step(device.gatt.connect().then(connection => {
+      // A pending connect cannot be cancelled; drop it if setup already failed.
+      if (closed && connection.connected) connection.disconnect();
+      return connection;
+    }));
+    let service;
+    for (const uuid of SERVICES) {
+      try {
+        service = await step(server.getPrimaryService(uuid));
+        break;
+      } catch (error) {
+        ensureConnected();
+        if (uuid === SERVICES[SERVICES.length - 1]) {
+          throw new Error('This device has no supported MEATER probe service.', {cause: error});
+        }
+      }
+    }
+    temperature = await step(service.getCharacteristic(TEMPERATURE));
+    reading = temperatures(await step(temperature.readValue()));
+    if (!reading) throw new Error('The probe returned an unsupported temperature packet.');
+    temperature.addEventListener('characteristicvaluechanged', temperatureChanged);
+    await step(temperature.startNotifications());
+
+    // Battery support varies by firmware. Its absence must not prevent temperatures.
+    try {
+      battery = await step(service.getCharacteristic(BATTERY));
+      level = batteryLevel(await step(battery.readValue()));
+      if (battery.properties?.notify || battery.properties?.indicate) {
+        battery.addEventListener('characteristicvaluechanged', batteryChanged);
+        try {
+          await step(battery.startNotifications());
+        } catch {
+          battery.removeEventListener('characteristicvaluechanged', batteryChanged);
+          ensureConnected();
+        }
+      }
+    } catch {
+      ensureConnected();
+    }
+
+    ensureConnected();
+    clearTimeout(timer);
+    ready = true;
+    onReading({...reading, battery: level});
+    return {name, disconnect};
+  } catch (error) {
+    disconnect();
+    throw new Error(`Could not connect to ${name}: ${error.message || error}. Keep the probe nearby and close any other app connected to it.`, {cause: error});
+  }
+}

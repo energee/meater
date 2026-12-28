@@ -1,0 +1,69 @@
+import { openDB } from 'idb'
+
+let database
+function db() {
+  database ??= openDB('ember-meater', 1, {
+    upgrade(store) {
+      store.createObjectStore('cooks', { keyPath: 'id' })
+      store.createObjectStore('points', { keyPath: ['id', 'bucket'] })
+    },
+  })
+  return database
+}
+
+const bounds = id => IDBKeyRange.bound([id, 0], [id, Infinity])
+export const bucket = point => Math.floor(point.time / 5000)
+
+export async function record(cook, point) {
+  const tx = (await db()).transaction(['cooks', 'points'], 'readwrite')
+  await Promise.all([
+    tx.objectStore('cooks').put(cook),
+    tx.objectStore('points').put({ id: cook.id, bucket: bucket(point), ...point }),
+    tx.done,
+  ])
+}
+
+export async function savedCooks() {
+  const cooks = await (await db()).getAll('cooks')
+  return cooks.sort((a, b) => b.start - a.start)
+}
+
+export async function samples(id) {
+  return (await db()).getAll('points', bounds(id))
+}
+
+export async function removeCook(id) {
+  const tx = (await db()).transaction(['cooks', 'points'], 'readwrite')
+  await Promise.all([
+    tx.objectStore('cooks').delete(id),
+    tx.objectStore('points').delete(bounds(id)),
+    tx.done,
+  ])
+}
+
+// Use only the latest uninterrupted five minutes of heating, not ambient heat.
+export function estimate(points, target) {
+  const last = points.at(-1)
+  if (!last || target == null) return null
+  if (last.internal >= target) return 0
+  let first = last
+  for (let i = points.length - 2; i >= 0; i--) {
+    const point = points[i]
+    if (last.time - point.time > 300000 || first.time - point.time > 60000) break
+    first = point
+  }
+  const rise = last.internal - first.internal
+  const elapsed = last.time - first.time
+  if (elapsed < 120000 || rise < 0.5) return null
+  return Math.ceil((target - last.internal) * elapsed / rise)
+}
+
+export function example() {
+  const end = Date.now()
+  const points = Array.from({ length: 85 }, (_, i) => ({
+    time: end - (84 - i) * 30000,
+    internal: 6 + i * 0.45 + Math.sin(i / 6),
+    ambient: 114 - 56 * Math.exp(-i / 10) + 5 * Math.sin(i / 5) + 2 * Math.sin(i),
+  }))
+  return { name: 'Ribeye steak', target: 60, start: points[0].time, points }
+}

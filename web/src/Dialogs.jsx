@@ -1,0 +1,80 @@
+import { useState } from 'react'
+import { Bell, History, Trash2 } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
+import { Spinner } from '@/components/ui/spinner'
+import { convert } from './HistoryChart'
+import { savedCooks, removeCook } from './cooks'
+
+export function TargetDialog({ target, unit, onSave }) {
+  const [open, setOpen] = useState(false)
+  function save(value) {
+    onSave(value)
+    setOpen(false)
+  }
+  return <Dialog open={open} onOpenChange={setOpen}>
+    <DialogTrigger render={<Button variant="outline"/>}><Bell data-icon="inline-start"/>{target == null ? 'Set target' : 'Edit target'}</DialogTrigger>
+    <DialogContent>
+      <DialogHeader>
+        <DialogTitle>Temperature alert</DialogTitle>
+        <DialogDescription>Ember will sound once when the tip reaches your target. Keep this tab open and the device awake.</DialogDescription>
+      </DialogHeader>
+      <form className="flex flex-col gap-6" onSubmit={event => {
+        event.preventDefault()
+        const value = event.currentTarget.elements.target.valueAsNumber
+        save(unit === 'F' ? (value - 32) / 1.8 : value)
+      }}>
+        <FieldGroup><Field>
+          <FieldLabel htmlFor="target">Internal target (°{unit})</FieldLabel>
+          <Input id="target" name="target" type="number" min={convert(1, unit)} max={convert(100, unit)} step="0.1" required defaultValue={target == null ? '' : convert(target, unit).toFixed(1)}/>
+          <FieldDescription>Finish time is an estimate based on recent heating, not a food safety check.</FieldDescription>
+        </Field></FieldGroup>
+        <DialogFooter>
+          {target != null && <Button variant="ghost" type="button" onClick={() => save(null)}>Clear target</Button>}
+          <Button type="submit">Set alert</Button>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  </Dialog>
+}
+
+export function CookHistory({ disabled, onView, onRemove }) {
+  const [open, setOpen] = useState(false)
+  const [cooks, setCooks] = useState(null)
+  const [problem, setProblem] = useState('')
+  async function show(next) {
+    setOpen(next)
+    if (!next) return
+    setCooks(null)
+    setProblem('')
+    try { setCooks(await savedCooks()) }
+    catch { setProblem('Allow site storage to view saved cooks.') }
+  }
+  async function remove(cook) {
+    if (!window.confirm(`Delete the cook from ${new Date(cook.start).toLocaleString()}?`)) return
+    try {
+      await removeCook(cook.id)
+      setCooks(items => items.filter(item => item.id !== cook.id))
+      onRemove(cook.id)
+    } catch { setProblem('Could not delete this cook. Check site storage permissions.') }
+  }
+  return <Dialog open={open} onOpenChange={show}>
+    <DialogTrigger disabled={disabled} render={<Button variant="ghost" aria-label="Cook history"/>}>
+      <History data-icon="inline-start"/><span className="hidden sm:inline">Cook history</span>
+    </DialogTrigger>
+    <DialogContent>
+      <DialogHeader><DialogTitle>Cook history</DialogTitle><DialogDescription>Saved in this browser only. Each connection starts a new cook.</DialogDescription></DialogHeader>
+      {problem ? <p role="alert">{problem}</p> : !cooks ? <Spinner/> : !cooks.length ? <p>No saved cooks yet. Connect a probe to start recording.</p> :
+        <ul className="max-h-[60vh] divide-y overflow-y-auto">
+          {cooks.map(cook => <li className="flex items-center gap-2 py-2" key={cook.id}>
+            <Button className="h-auto flex-1 flex-col items-start" variant="ghost" onClick={() => { setOpen(false); onView(cook) }}>
+              {cook.name}<span>{new Date(cook.start).toLocaleString()}</span>
+            </Button>
+            <Button variant="outline" size="icon" aria-label={`Delete ${cook.name} cook`} onClick={() => remove(cook)}><Trash2/></Button>
+          </li>)}
+        </ul>}
+    </DialogContent>
+  </Dialog>
+}
