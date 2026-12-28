@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Bluetooth, Battery, BellRing, CircleAlert, Smartphone } from 'lucide-react'
+import { Bluetooth, Battery, BellRing, CircleAlert, Signal, Smartphone } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader } from '@/components/ui/empty'
 import { Separator } from '@/components/ui/separator'
@@ -134,6 +134,9 @@ function App() {
         </span>
         <Charge label="Probe" level={point.battery}/>
         <Charge label="Case" level={caseStatus?.battery}/>
+        {!stale && caseStatus?.signal != null && <span className="flex items-center gap-1 text-sm text-muted-foreground" title="How well the case hears the probe. Closer to 0 is stronger.">
+          <Signal className="size-4" aria-hidden="true"/>Signal {caseStatus.signal} dBm
+        </span>}
         <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
           {live ? <><TargetDialog target={session.target} unit={unit} onSave={monitor.setTarget}/><Button variant="outline" onClick={monitor.stop}><Smartphone data-icon="inline-start"/>Release to phone</Button></> :
             <><Button variant="ghost" disabled={pending} onClick={monitor.reset}>{mode === 'ended' ? 'End cook' : 'Close'}</Button>{available && connectControls}</>}

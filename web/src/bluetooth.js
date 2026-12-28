@@ -47,11 +47,10 @@ function caseLevel(value) {
   return level > 100 ? null : level; // Above 100 means the case has no valid level.
 }
 
-function isWeak(value, wasWeak) {
+function signalLevel(value) {
   const dbm = value.getInt8(0);
-  if (dbm >= 0 || dbm === -127) return false; // The case has no signal reading.
-  // Clearing takes 5 dBm more, so the warning does not flicker near the limit.
-  return dbm < (wasWeak ? WEAK_SIGNAL + 5 : WEAK_SIGNAL);
+  const missing = dbm >= 0 || dbm === -127; // What the case sends without a signal reading.
+  return missing ? null : dbm;
 }
 
 export async function rememberedProbe(id) {
@@ -208,10 +207,14 @@ async function openConnection(device, onReading, onCase, onDisconnect, signal) {
       const link = await state.readValue();
       const charge = await readOptional(caseBattery);
       const strength = await readOptional(signalStrength);
+      const dbm = strength && signalLevel(strength);
+      // Clearing takes 5 dBm more, so the warning does not flicker near the limit.
+      const limit = caseStatus?.weak ? WEAK_SIGNAL + 5 : WEAK_SIGNAL;
       const next = {
         probe: PROBE_LINKS[link.getUint8(0)] ?? 'linked',
         battery: charge && caseLevel(charge),
-        weak: strength !== null && isWeak(strength, caseStatus?.weak),
+        signal: dbm,
+        weak: dbm !== null && dbm < limit,
       };
       if (closed) return;
       if (Object.keys(next).some(key => next[key] !== caseStatus?.[key])) {
