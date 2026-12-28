@@ -15,7 +15,7 @@ import { HistoryChart, convert } from './HistoryChart'
 import { TargetDialog, CookHistory } from './Dialogs'
 import './index.css'
 
-const labels = { idle: 'Not connected', live: 'Connected', demo: 'Sample cook', saved: 'Saved cook', ended: 'Disconnected' }
+const labels = { idle: 'Not connected', live: 'Connected', reconnecting: 'Reconnecting…', demo: 'Sample cook', saved: 'Saved cook', ended: 'Disconnected' }
 const available = Boolean(navigator.bluetooth)
 const clock = time => new Date(time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 const duration = ms => {
@@ -70,9 +70,10 @@ function App() {
   const { session, mode, pending, error, storageError, reached } = monitor
   const [unit, setUnit] = useState('F')
   const [now, setNow] = useState(Date.now)
-  const live = mode === 'live'
+  const reconnecting = mode === 'reconnecting'
+  const live = mode === 'live' || reconnecting
   const point = session?.points.at(-1)
-  const stale = live && now - point.time > 60000
+  const stale = reconnecting || (live && now - point.time > 60000)
   useEffect(() => {
     if (!live) return
     const timer = setInterval(() => setNow(Date.now()), 5000)
@@ -94,7 +95,7 @@ function App() {
     <main className="mx-auto flex max-w-6xl flex-col gap-5 px-4 py-7 sm:px-8 sm:py-10">
       <div className="flex flex-wrap items-center gap-3 pb-1">
         <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">{session?.name || 'Probe monitor'}</h1>
-        <Badge variant={live && !stale ? 'default' : 'secondary'}>{stale ? 'Stale reading' : labels[mode]}</Badge>
+        <Badge variant={live && !stale ? 'default' : 'secondary'}>{reconnecting && <Spinner/>}{stale && !reconnecting ? 'Stale reading' : labels[mode]}</Badge>
         {point?.battery != null && (
           <span className="flex items-center gap-1 text-sm text-muted-foreground">
             <Battery aria-hidden="true">
@@ -111,7 +112,9 @@ function App() {
       </div>
       {error && <Alert variant="destructive"><CircleAlert/><AlertTitle>Connection or storage problem</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
       {storageError && <Alert><CircleAlert/><AlertTitle>History unavailable</AlertTitle><AlertDescription>Allow browser storage to save new readings. Live readings still work.</AlertDescription></Alert>}
-      {stale && <Alert><CircleAlert/><AlertTitle>No new reading for over a minute. Check the probe and reconnect.</AlertTitle></Alert>}
+      {reconnecting ? <Alert><Bluetooth/><AlertTitle>Connection lost. Showing the last reading.</AlertTitle>
+        <AlertDescription>Ember will keep trying this probe. Keep it nearby and this tab open. Alerts resume when readings return.</AlertDescription>
+      </Alert> : stale && <Alert><CircleAlert/><AlertTitle>No new reading for over a minute. Check the probe and reconnect.</AlertTitle></Alert>}
       {reached && <Alert><BellRing/><AlertTitle>Target reached</AlertTitle><AlertDescription>Check the internal temperature before serving.</AlertDescription></Alert>}
       <div className="grid gap-5 md:grid-cols-[minmax(18rem,1fr)_minmax(0,1.9fr)]">
         <Dial point={point} target={session?.target} unit={unit}/>

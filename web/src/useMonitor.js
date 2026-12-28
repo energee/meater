@@ -20,12 +20,15 @@ export function useMonitor() {
   const [storageError, setStorageError] = useState(false)
   const [reached, setReached] = useState(false)
   const active = useRef(null)
+  const connection = useRef(null)
   const audio = useRef(null)
 
   function stop() {
-    const live = active.current
+    if (!connection.current) return
+    connection.current.abort()
+    connection.current = null
     active.current = null
-    live?.probe.disconnect()
+    setPending(false)
     audio.current?.close()
     audio.current = null
     setMode('ended')
@@ -36,7 +39,7 @@ export function useMonitor() {
     window.addEventListener('pagehide', stop)
     return () => {
       window.removeEventListener('pagehide', stop)
-      active.current?.probe.disconnect()
+      connection.current?.abort()
       audio.current?.close()
     }
   }, [])
@@ -66,26 +69,32 @@ export function useMonitor() {
   }
 
   async function connect() {
+    const controller = new AbortController()
+    connection.current = controller
     setPending(true)
     setError('')
     try {
       let first
-      const probe = await connectProbe(reading => {
-        if (active.current) update(active.current, reading)
-        else first = reading
-      }, problem => {
-        stop()
-        setError(problem.message)
-      })
-      const meta = { id: crypto.randomUUID(), name: probe.name, start: Date.now(), target: null }
-      active.current = { probe, meta, points: [] }
+      const name = await connectProbe(reading => {
+        if (!active.current) {
+          first = reading
+          return
+        }
+        update(active.current, reading)
+        setMode('live')
+      }, () => setMode('reconnecting'), controller.signal)
+      if (controller.signal.aborted) return
+      const meta = { id: crypto.randomUUID(), name, start: Date.now(), target: null }
+      active.current = { meta, points: [] }
       setStorageError(false)
       setMode('live')
       update(active.current, first)
     } catch (problem) {
+      if (controller.signal.aborted) return
+      connection.current = null
       if (problem.name !== 'NotFoundError') setError(problem.message)
     } finally {
-      setPending(false)
+      if (!controller.signal.aborted) setPending(false)
     }
   }
 

@@ -28,7 +28,7 @@ function batteryLevel(value) {
   return null;
 }
 
-export async function connectProbe(onReading, onDisconnect) {
+export async function connectProbe(onReading, onReconnecting, signal) {
   if (!globalThis.navigator?.bluetooth) {
     throw new Error('Web Bluetooth is unavailable. Open this HTTPS page in Chrome or Edge on a Bluetooth-capable device.');
   }
@@ -42,6 +42,38 @@ export async function connectProbe(onReading, onDisconnect) {
     exclusionFilters: [{services: [DOCK]}],
     optionalServices: SERVICES,
   });
+  signal.throwIfAborted();
+  const name = device.name || 'MEATER probe';
+  let retryTimer;
+  let delay = 1000;
+
+  function retry() {
+    if (signal.aborted) return;
+    onReconnecting();
+    retryTimer = setTimeout(async () => {
+      try {
+        await subscribe();
+      } catch {
+        retry();
+      }
+    }, delay);
+    delay = Math.min(delay * 2, 30000);
+  }
+
+  async function subscribe() {
+    signal.throwIfAborted();
+    await openConnection(device, onReading, retry, signal);
+    delay = 1000;
+  }
+
+  // Initial pairing errors belong to the picker. Only retry an established link.
+  await subscribe();
+  signal.addEventListener('abort', () => clearTimeout(retryTimer), {once: true});
+  return name;
+}
+
+// Every GATT connection needs fresh services, characteristics and listeners.
+async function openConnection(device, onReading, onDisconnect, signal) {
   const name = device.name || 'MEATER probe';
   let server;
   let temperature;
@@ -56,10 +88,12 @@ export async function connectProbe(onReading, onDisconnect) {
 
   function cleanup() {
     clearTimeout(timer);
+    signal.removeEventListener('abort', cancel);
     device.removeEventListener('gattserverdisconnected', dropped);
     temperature?.removeEventListener('characteristicvaluechanged', temperatureChanged);
     battery?.removeEventListener('characteristicvaluechanged', batteryChanged);
-    if (device.gatt?.connected) device.gatt.disconnect();
+    // Also cancel any pending GATT connect before the next attempt starts.
+    device.gatt?.disconnect();
   }
 
   function disconnect() {
@@ -68,13 +102,16 @@ export async function connectProbe(onReading, onDisconnect) {
     cleanup();
   }
 
+  function cancel() {
+    if (!ready) rejectSetup(signal.reason);
+    disconnect();
+  }
+
   function dropped() {
     if (closed) return;
-    const error = new Error(`${name} disconnected. Keep the probe nearby and reconnect; close the MEATER app if it is using the probe.`);
-    closed = true;
-    cleanup();
-    if (ready) onDisconnect(error);
-    else rejectSetup(error);
+    disconnect();
+    if (ready) onDisconnect();
+    else rejectSetup(new Error(`${name} disconnected during setup`));
   }
 
   function ensureConnected() {
@@ -103,6 +140,7 @@ export async function connectProbe(onReading, onDisconnect) {
     if (next !== null) level = next;
   }
 
+  signal.addEventListener('abort', cancel, {once: true});
   device.addEventListener('gattserverdisconnected', dropped);
   timer = setTimeout(() => {
     rejectSetup(new Error(`Timed out reading ${name}. Keep the probe nearby, close the MEATER app, and try again.`));
@@ -111,11 +149,7 @@ export async function connectProbe(onReading, onDisconnect) {
 
   try {
     if (!device.gatt) throw new Error('This device does not expose a Bluetooth GATT server.');
-    server = await step(device.gatt.connect().then(connection => {
-      // A pending connect cannot be cancelled; drop it if setup already failed.
-      if (closed && connection.connected) connection.disconnect();
-      return connection;
-    }));
+    server = await step(device.gatt.connect());
     let service;
     for (const uuid of SERVICES) {
       try {
@@ -156,7 +190,6 @@ export async function connectProbe(onReading, onDisconnect) {
     clearTimeout(timer);
     ready = true;
     onReading({...reading, battery: level});
-    return {name, disconnect};
   } catch (error) {
     disconnect();
     const reason = String(error.message || error).replace(/\.$/, '');

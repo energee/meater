@@ -65,7 +65,7 @@ export function CookHistory({ disabled, onView, onRemove }) {
       <History data-icon="inline-start"/><span className="hidden sm:inline">Cook history</span>
     </DialogTrigger>
     <DialogContent>
-      <DialogHeader><DialogTitle>Cook history</DialogTitle><DialogDescription>Saved in this browser only. Each connection starts a new cook.</DialogDescription></DialogHeader>
+      <DialogHeader><DialogTitle>Cook history</DialogTitle><DialogDescription>Saved in this browser only. Automatic reconnects continue the same cook.</DialogDescription></DialogHeader>
       {problem ? <p role="alert">{problem}</p> : !cooks ? <Spinner/> : !cooks.length ? <p>No saved cooks yet. Connect a probe to start recording.</p> :
         <ul className="max-h-[60vh] divide-y overflow-y-auto">
           {cooks.map(cook => <li className="flex items-center gap-2 py-2" key={cook.id}>
