@@ -44,7 +44,10 @@ function Dial({ point, target, unit }) {
         </div>
       </div>
       <Separator/>
-      <div className="flex items-center justify-between pt-1"><span className="text-muted-foreground">Ambient</span><strong className="text-2xl font-medium text-chart-2">{temp(point?.ambient)}</strong></div>
+      <div className="flex flex-col items-center gap-2 pt-1">
+        <span className="text-lg font-medium">Ambient</span>
+        <strong className="text-4xl font-semibold tracking-tight text-chart-2 sm:text-[2.65rem]">{temp(point?.ambient)}</strong>
+      </div>
     </CardContent>
   </Card>
 }
