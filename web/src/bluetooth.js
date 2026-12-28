@@ -28,13 +28,19 @@ function batteryLevel(value) {
   return null;
 }
 
-export async function connectProbe(onReading, onReconnecting, signal) {
+export async function rememberedProbe(id) {
+  if (!id || !navigator.bluetooth?.getDevices) return null;
+  const devices = await navigator.bluetooth.getDevices();
+  return devices.find(device => device.id === id) ?? null;
+}
+
+export async function requestProbe() {
   if (!globalThis.navigator?.bluetooth) {
     throw new Error('Web Bluetooth is unavailable. Open this HTTPS page in Chrome or Edge on a Bluetooth-capable device.');
   }
 
   // Keep the chooser before any await: requestDevice needs the click's user activation.
-  const device = await navigator.bluetooth.requestDevice({
+  return navigator.bluetooth.requestDevice({
     filters: [
       ...SERVICES.map(service => ({services: [service]})),
       {name: 'MEATER'}, {name: 'MEATER+'}, {name: 'meater2'},
@@ -42,34 +48,35 @@ export async function connectProbe(onReading, onReconnecting, signal) {
     exclusionFilters: [{services: [DOCK]}],
     optionalServices: SERVICES,
   });
-  signal.throwIfAborted();
-  const name = device.name || 'MEATER probe';
+}
+
+export async function connectProbe(device, {signal, onReading, onRetry, onError}) {
   let retryTimer;
   let delay = 1000;
 
-  function retry() {
+  function retry(error) {
     if (signal.aborted) return;
-    onReconnecting();
-    retryTimer = setTimeout(async () => {
-      try {
-        await subscribe();
-      } catch {
-        retry();
-      }
-    }, delay);
+    // A busy or out-of-range probe can recover; permissions and protocol errors cannot.
+    if ((error && error.cause?.name !== 'NetworkError') || !onRetry()) {
+      onError(error ?? new Error('Probe disconnected. Auto-reconnect is off.'));
+      return;
+    }
+    retryTimer = setTimeout(subscribe, delay);
     delay = Math.min(delay * 2, 30000);
   }
 
   async function subscribe() {
-    signal.throwIfAborted();
-    await openConnection(device, onReading, retry, signal);
-    delay = 1000;
+    if (signal.aborted) return;
+    try {
+      await openConnection(device, onReading, retry, signal);
+      delay = 1000;
+    } catch (error) {
+      retry(error);
+    }
   }
 
-  // Initial pairing errors belong to the picker. Only retry an established link.
-  await subscribe();
   signal.addEventListener('abort', () => clearTimeout(retryTimer), {once: true});
-  return name;
+  await subscribe();
 }
 
 // Every GATT connection needs fresh services, characteristics and listeners.
@@ -111,12 +118,12 @@ async function openConnection(device, onReading, onDisconnect, signal) {
     if (closed) return;
     disconnect();
     if (ready) onDisconnect();
-    else rejectSetup(new Error(`${name} disconnected during setup`));
+    else rejectSetup(new DOMException(`${name} disconnected during setup`, 'NetworkError'));
   }
 
   function ensureConnected() {
     if (closed || (server && !server.connected)) {
-      throw new Error(`${name} disconnected while connecting. Keep it nearby and try again.`);
+      throw new DOMException(`${name} disconnected while connecting. Keep it nearby and try again.`, 'NetworkError');
     }
   }
 
@@ -143,7 +150,7 @@ async function openConnection(device, onReading, onDisconnect, signal) {
   signal.addEventListener('abort', cancel, {once: true});
   device.addEventListener('gattserverdisconnected', dropped);
   timer = setTimeout(() => {
-    rejectSetup(new Error(`Timed out reading ${name}. Keep the probe nearby, close the MEATER app, and try again.`));
+    rejectSetup(new DOMException(`Timed out reading ${name}`, 'NetworkError'));
     disconnect();
   }, 15000);
 

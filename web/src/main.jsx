@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Bluetooth, Battery, BellRing, CircleAlert, Flame, ShieldCheck, Unplug } from 'lucide-react'
+import { Bluetooth, Battery, BellRing, CircleAlert, Flame, ShieldCheck, Smartphone } from 'lucide-react'
+import { Field, FieldLabel } from '@/components/ui/field'
+import { Switch } from '@/components/ui/switch'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -65,23 +67,38 @@ function Timing({ session, live, stale }) {
   </CardContent></Card>
 }
 
+function ReadingAge({ time }) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [])
+  const age = Math.max(0, Math.floor((now - time) / 1000))
+  return <span>Last reading {age ? `${age}s ago` : 'just now'}</span>
+}
+
 function App() {
   const monitor = useMonitor()
-  const { session, mode, pending, error, storageError, reached } = monitor
+  const { session, mode, pending, waiting, device, error, storageError, reached } = monitor
   const [unit, setUnit] = useState('F')
-  const [now, setNow] = useState(Date.now)
+  const [expired, setExpired] = useState(null)
   const reconnecting = mode === 'reconnecting'
   const live = mode === 'live' || reconnecting
   const point = session?.points.at(-1)
-  const stale = reconnecting || (live && now - point.time > 60000)
+  const stale = reconnecting || (live && expired === point.time)
   useEffect(() => {
     if (!live) return
-    const timer = setInterval(() => setNow(Date.now()), 5000)
-    return () => clearInterval(timer)
-  }, [live])
-  const connectButton = <Button disabled={pending || !available} onClick={monitor.connect} size="lg">
-    {pending ? <Spinner data-icon="inline-start"/> : <Bluetooth data-icon="inline-start"/>}{pending ? 'Connecting…' : 'Connect probe'}
-  </Button>
+    const timer = setTimeout(() => setExpired(point.time), 60000)
+    return () => clearTimeout(timer)
+  }, [live, point?.time])
+  const connectControls = <>
+    <Button disabled={pending || !available} onClick={() => monitor.connect()} size="lg">
+      {pending ? <Spinner data-icon="inline-start"/> : <Bluetooth data-icon="inline-start"/>}
+      {waiting ? 'Waiting for probe…' : pending ? 'Connecting…' : device ? `Reconnect ${device.name || 'probe'}` : 'Connect probe'}
+    </Button>
+    {pending ? <Button variant="outline" onClick={monitor.stop}>Cancel</Button> :
+      device && <Button variant="outline" onClick={() => monitor.connect(true)}>Choose another probe</Button>}
+  </>
   return <>
     <header className="border-b">
       <div className="mx-auto flex h-18 max-w-6xl items-center gap-3 px-4 sm:px-8">
@@ -106,10 +123,20 @@ function App() {
           </span>
         )}
         {session && <div className="ml-auto flex flex-wrap gap-2">
-          {live ? <><TargetDialog target={session.target} unit={unit} onSave={monitor.setTarget}/><Button variant="outline" onClick={monitor.stop}><Unplug data-icon="inline-start"/>Disconnect</Button></> :
-            <><Button variant="ghost" disabled={pending} onClick={monitor.reset}>Close</Button>{available && connectButton}</>}
+          {live ? <><TargetDialog target={session.target} unit={unit} onSave={monitor.setTarget}/><Button variant="outline" onClick={monitor.stop}><Smartphone data-icon="inline-start"/>Release to phone</Button></> :
+            <><Button variant="ghost" disabled={pending} onClick={monitor.reset}>{mode === 'ended' ? 'End cook' : 'Close'}</Button>{available && connectControls}</>}
         </div>}
       </div>
+      {available && <Field orientation="horizontal">
+        <Switch id="auto-reconnect" checked={monitor.autoReconnect} onCheckedChange={monitor.changeAutoReconnect}/>
+        <FieldLabel htmlFor="auto-reconnect">Auto-reconnect</FieldLabel>
+      </Field>}
+      {waiting && <Alert><Bluetooth/><AlertTitle>Waiting for probe</AlertTitle>
+        <AlertDescription>Close the MEATER app on your phone and keep the probe nearby. Ember will retry automatically.</AlertDescription>
+      </Alert>}
+      {mode === 'ended' && !pending && !error && <Alert><Smartphone/><AlertTitle>Probe released</AlertTitle>
+        <AlertDescription>Open MEATER on your phone. Ember won’t reconnect until you ask. Reconnect here to resume this cook.</AlertDescription>
+      </Alert>}
       {error && <Alert variant="destructive"><CircleAlert/><AlertTitle>Connection or storage problem</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
       {storageError && <Alert><CircleAlert/><AlertTitle>History unavailable</AlertTitle><AlertDescription>Allow browser storage to save new readings. Live readings still work.</AlertDescription></Alert>}
       {reconnecting ? <Alert><Bluetooth/><AlertTitle>Connection lost. Showing the last reading.</AlertTitle>
@@ -125,13 +152,13 @@ function App() {
               <EmptyTitle>{available ? 'Connect your MEATER' : 'Web Bluetooth unavailable'}</EmptyTitle>
               <EmptyDescription>{available ? 'Remove the probe from its charger and close the MEATER app. For Pro, choose MEATER+ or lowercase meater2, not the MEATER2 dock.' : 'Open this page in Chrome or Edge on a Mac or Windows PC, or Chrome on Android. Safari and iOS don’t support Web Bluetooth.'}</EmptyDescription>
             </EmptyHeader>
-            <EmptyContent>{available && connectButton}<Button variant="outline" disabled={pending} onClick={() => monitor.view()}>View sample cook</Button></EmptyContent>
+            <EmptyContent>{available && connectControls}<Button variant="outline" disabled={pending} onClick={() => monitor.view()}>View sample cook</Button></EmptyContent>
           </Empty></Card>}
       </div>
       {session?.target != null && <Timing session={session} live={live} stale={stale || mode === 'ended' || mode === 'saved'}/>}
       <footer className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
         <span className="flex items-center gap-2"><ShieldCheck className="size-4"/>Readings stay in this browser</span>
-        <span>{mode === 'demo' ? 'Simulated temperatures' : point ? `Last reading ${new Date(point.time).toLocaleString()}` : 'Bluetooth only. No account needed.'}</span>
+        {live ? <ReadingAge time={point.time}/> : <span>{mode === 'demo' ? 'Simulated temperatures' : point ? `Last reading ${new Date(point.time).toLocaleString()}` : 'Bluetooth only. No account needed.'}</span>}
       </footer>
     </main>
   </>

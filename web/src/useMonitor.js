@@ -1,6 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
-import { connectProbe } from './bluetooth'
+import { connectProbe, rememberedProbe, requestProbe } from './bluetooth'
 import { bucket, example, record, samples } from './cooks'
+
+function preference(key) {
+  try { return localStorage.getItem(`ember-meater:${key}`) }
+  catch { return null } // Browser storage may be disabled.
+}
+
+function savePreference(key, value) {
+  try { localStorage.setItem(`ember-meater:${key}`, value) }
+  catch { /* In-memory choices still work for this tab. */ }
+}
 
 function sound(context) {
   if (context?.state !== 'running') return
@@ -19,6 +29,10 @@ export function useMonitor() {
   const [error, setError] = useState('')
   const [storageError, setStorageError] = useState(false)
   const [reached, setReached] = useState(false)
+  const [device, setDevice] = useState(null)
+  const [waiting, setWaiting] = useState(false)
+  const [autoReconnect, setAutoReconnect] = useState(() => preference('retry') !== 'false')
+  const retryEnabled = useRef(autoReconnect)
   const active = useRef(null)
   const connection = useRef(null)
   const audio = useRef(null)
@@ -27,17 +41,29 @@ export function useMonitor() {
     if (!connection.current) return
     connection.current.abort()
     connection.current = null
-    active.current = null
     setPending(false)
-    audio.current?.close()
-    audio.current = null
-    setMode('ended')
+    setWaiting(false)
+    if (active.current) setMode('ended')
     setReached(false)
   }
 
+  function changeAutoReconnect(enabled) {
+    retryEnabled.current = enabled
+    setAutoReconnect(enabled)
+    savePreference('retry', enabled)
+    if (!enabled && (waiting || mode === 'reconnecting')) stop()
+  }
+
   useEffect(() => {
+    let mounted = true
+    rememberedProbe(preference('probe')).then(saved => {
+      if (mounted && saved) setDevice(current => current ?? saved)
+    }).catch(() => {
+      // Some browsers restrict getDevices even when the picker is available.
+    })
     window.addEventListener('pagehide', stop)
     return () => {
+      mounted = false
       window.removeEventListener('pagehide', stop)
       connection.current?.abort()
       audio.current?.close()
@@ -47,7 +73,7 @@ export function useMonitor() {
   function update(live, reading) {
     const { meta, points } = live
     const point = { ...reading, time: Date.now() }
-    // Coalesce fast notifications into five-second samples while checking every reading.
+    // Show every notification and keep the latest sample per second for the chart.
     const previous = points.at(-1)
     if (previous && bucket(previous) === bucket(point)) {
       points.pop()
@@ -68,35 +94,52 @@ export function useMonitor() {
     }
   }
 
-  async function connect() {
+  async function connect(chooseAnother = false) {
+    if (connection.current) return
     const controller = new AbortController()
     connection.current = controller
     setPending(true)
     setError('')
     try {
-      let first
-      const name = await connectProbe(reading => {
-        if (!active.current) {
-          first = reading
-          return
-        }
-        update(active.current, reading)
-        setMode('live')
-      }, () => setMode('reconnecting'), controller.signal)
+      const selected = !chooseAnother && device ? device : await requestProbe()
       if (controller.signal.aborted) return
-      const meta = { id: crypto.randomUUID(), name, start: Date.now(), target: null }
-      active.current = { meta, points: [] }
-      setStorageError(false)
-      setMode('live')
-      update(active.current, first)
+      let started = false
+      await connectProbe(selected, {
+        signal: controller.signal,
+        onReading(reading) {
+          if (!started) {
+            started = true
+            setDevice(selected)
+            savePreference('probe', selected.id)
+            if (active.current?.deviceId !== selected.id) {
+              const meta = { id: crypto.randomUUID(), name: selected.name || 'MEATER probe', start: Date.now(), target: null }
+              active.current = { deviceId: selected.id, meta, points: [] }
+              setStorageError(false)
+              setReached(false)
+            }
+            setPending(false)
+            setWaiting(false)
+          }
+          update(active.current, reading)
+          setMode('live')
+        },
+        onRetry() {
+          if (!retryEnabled.current) return false
+          if (started) setMode('reconnecting')
+          else setWaiting(true)
+          return true
+        },
+        onError(problem) {
+          stop()
+          setError(problem.message)
+        },
+      })
     } catch (problem) {
       if (controller.signal.aborted) return
-      connection.current = null
+      stop()
       setError(problem.name === 'NotFoundError'
         ? 'No probe selected. If no Bluetooth picker opened, open this page directly in Chrome or Edge, not an embedded browser. If the list was empty, wake the probe and disconnect other apps.'
         : problem.message)
-    } finally {
-      if (!controller.signal.aborted) setPending(false)
     }
   }
 
@@ -116,6 +159,7 @@ export function useMonitor() {
   }
 
   async function view(cook) {
+    active.current = null
     setError('')
     setPending(true)
     try {
@@ -136,11 +180,17 @@ export function useMonitor() {
   }
 
   function reset() {
+    active.current = null
+    audio.current?.close()
+    audio.current = null
     setSession(null)
     setMode('idle')
     setError('')
     setStorageError(false)
   }
 
-  return { session, mode, pending, error, storageError, reached, connect, stop, setTarget, view, reset }
+  return {
+    session, mode, pending, waiting, error, storageError, reached,
+    device, autoReconnect, changeAutoReconnect, connect, stop, setTarget, view, reset,
+  }
 }

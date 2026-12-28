@@ -12,7 +12,7 @@ function db() {
 }
 
 const bounds = id => IDBKeyRange.bound([id, 0], [id, Infinity])
-export const bucket = point => Math.floor(point.time / 5000)
+export const bucket = point => Math.floor(point.time / 1000)
 
 export async function record(cook, point) {
   const tx = (await db()).transaction(['cooks', 'points'], 'readwrite')

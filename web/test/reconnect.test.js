@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { setImmediate } from 'node:timers/promises'
-import { connectProbe } from '../src/bluetooth.js'
+import { connectProbe, rememberedProbe, requestProbe } from '../src/bluetooth.js'
+import { bucket } from '../src/cooks.js'
 
 function setup(t) {
   t.mock.timers.enable({ apis: ['setTimeout'] })
@@ -12,10 +13,12 @@ function setup(t) {
   let picks = 0
   let outcome = 'ready'
   device.name = 'MEATER+'
+  device.id = 'probe-id'
   device.gatt = {
     async connect() {
       attempts++
-      if (outcome === 'missing') throw new Error('Out of range')
+      if (outcome === 'missing') throw new DOMException('Out of range', 'NetworkError')
+      if (outcome === 'denied') throw new DOMException('Permission revoked', 'SecurityError')
       if (outcome === 'timeout') return new Promise(() => {})
       this.connected = true
       return this
@@ -39,6 +42,7 @@ function setup(t) {
   const original = Object.getOwnPropertyDescriptor(navigator, 'bluetooth')
   Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: {
     async requestDevice() { picks++; return device },
+    async getDevices() { return [{ id: 'other-probe' }, device] },
   } })
   const controller = new AbortController()
   t.after(() => {
@@ -47,9 +51,18 @@ function setup(t) {
     else delete navigator.bluetooth
   })
   const readings = []
+  const errors = []
   return {
-    controller, drop, readings,
-    connect: () => connectProbe(p => readings.push(p.internal), () => {}, controller.signal),
+    controller, drop, readings, errors,
+    async connect({ saved, retry = true } = {}) {
+      const selected = saved ? await rememberedProbe(saved) : await requestProbe()
+      await connectProbe(selected, {
+        onReading: p => readings.push(p.internal),
+        onRetry: () => retry,
+        onError: e => errors.push(e.message),
+        signal: controller.signal,
+      })
+    },
     notify(degrees) {
       temperature.value = packet(degrees)
       temperature.dispatchEvent(new Event('characteristicvaluechanged'))
@@ -94,10 +107,42 @@ for (const when of ['connected', 'waiting', 'connecting']) {
   })
 }
 
-test('failed initial setup does not start a retry loop', async t => {
+test('waits for a busy remembered probe and does not open the picker', async t => {
   const link = setup(t)
   await link.advance(0, 'missing')
-  await assert.rejects(link.connect(), /Out of range/)
+  await link.connect({ saved: 'probe-id' })
+  await link.advance(1000, 'ready')
+  assert.deepEqual(link.readings, [42])
+  assert.deepEqual(link.stats(), { attempts: 2, picks: 0, connected: true })
+  assert.equal(await rememberedProbe('revoked'), null)
+  delete navigator.bluetooth.getDevices
+  assert.equal(await rememberedProbe('probe-id'), null)
+})
+
+test('auto-reconnect off leaves a dropped connection released', async t => {
+  const link = setup(t)
+  await link.connect({ retry: false })
+  link.drop()
   await link.advance(60000, 'ready')
   assert.equal(link.stats().attempts, 1)
+  assert.match(link.errors[0], /Auto-reconnect is off/)
+})
+
+test('permanent setup errors never start a retry loop', async t => {
+  const link = setup(t)
+  await link.advance(0, 'denied')
+  await link.connect()
+  await link.advance(60000, 'ready')
+  assert.equal(link.stats().attempts, 1)
+  assert.match(link.errors[0], /Permission revoked/)
+})
+
+test('notifications arrive immediately and adjacent seconds retain separate chart samples', async t => {
+  const link = setup(t)
+  await link.connect()
+  link.notify(45)
+  link.notify(46)
+  assert.deepEqual(link.readings, [41, 45, 46])
+  assert.equal(bucket({ time: 1001 }), bucket({ time: 1999 }))
+  assert.notEqual(bucket({ time: 1001 }), bucket({ time: 2001 }))
 })
