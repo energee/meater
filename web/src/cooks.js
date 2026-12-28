@@ -62,6 +62,7 @@ export function example() {
   const end = Date.now()
   const points = Array.from({ length: 85 }, (_, i) => ({
     time: end - (84 - i) * 30000,
+    battery: 73,
     internal: 6 + i * 0.45 + Math.sin(i / 6),
     ambient: 114 - 56 * Math.exp(-i / 10) + 5 * Math.sin(i / 5) + 2 * Math.sin(i),
   }))

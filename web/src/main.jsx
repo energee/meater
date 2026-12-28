@@ -95,7 +95,15 @@ function App() {
       <div className="flex flex-wrap items-center gap-3 pb-1">
         <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">{session?.name || 'Probe monitor'}</h1>
         <Badge variant={live && !stale ? 'default' : 'secondary'}>{stale ? 'Stale reading' : labels[mode]}</Badge>
-        {point?.battery != null && <span className="flex items-center gap-1 text-sm text-muted-foreground"><Battery/>{point.battery}%</span>}
+        {point?.battery != null && (
+          <span className="flex items-center gap-1 text-sm text-muted-foreground">
+            <Battery aria-hidden="true">
+              <rect x="4" y="8" width={12 * point.battery / 100} height="8" rx="0.75"
+                stroke="none" fill={point.battery <= 20 ? 'var(--destructive)' : 'currentColor'}/>
+            </Battery>
+            <span className="sr-only">Battery level: </span>{point.battery}%
+          </span>
+        )}
         {session && <div className="ml-auto flex flex-wrap gap-2">
           {live ? <><TargetDialog target={session.target} unit={unit} onSave={monitor.setTarget}/><Button variant="outline" onClick={monitor.stop}><Unplug data-icon="inline-start"/>Disconnect</Button></> :
             <><Button variant="ghost" disabled={pending} onClick={monitor.reset}>Close</Button>{available && connectButton}</>}
