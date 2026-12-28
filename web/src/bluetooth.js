@@ -15,8 +15,8 @@ const CASE_BATTERY = '22db81c4-d125-4e8f-99a4-3609e4c9a017';
 const PROBE_SIGNAL = '370aabe7-4837-4bee-aadc-cd1836dbce53';
 // Any other value is a working link, a brief setup step or a firmware update.
 const PROBE_LINKS = {1: 'lost', 2: 'lost', 7: 'flat', 8: 'docked', 10: 'lost', 11: 'lost'};
-// ponytail: an unmeasured guess in dBm. Set it from real drops with the probe in the grill.
-const WEAK_SIGNAL = -85;
+// Approximate probe-to-case RSSI thresholds in dBm, not distance measurements.
+const SIGNAL_THRESHOLDS = [-85, -73, -61];
 
 // Packet formats: github.com/the-component-factory/python-meater-ble, parser.py.
 function temperatures(value) {
@@ -45,6 +45,18 @@ function batteryLevel(value) {
 function caseLevel(value) {
   const level = value.byteLength ? value.getUint8(0) : null;
   return level > 100 ? null : level; // Above 100 means the case has no valid level.
+}
+
+function signalBars(dbm, previous) {
+  if (dbm == null) return 0;
+  let bars = 1;
+  for (const threshold of SIGNAL_THRESHOLDS) {
+    // Require 5 dBm of recovery before lighting a lost bar to avoid flicker.
+    const recovering = previous > 0 && previous <= bars;
+    if (dbm < threshold + (recovering ? 5 : 0)) break;
+    bars++;
+  }
+  return bars;
 }
 
 function signalLevel(value) {
@@ -208,13 +220,11 @@ async function openConnection(device, onReading, onCase, onDisconnect, signal) {
       const charge = await readOptional(caseBattery);
       const strength = await readOptional(signalStrength);
       const dbm = strength && signalLevel(strength);
-      // Clearing takes 5 dBm more, so the warning does not flicker near the limit.
-      const limit = caseStatus?.weak ? WEAK_SIGNAL + 5 : WEAK_SIGNAL;
       const next = {
         probe: PROBE_LINKS[link.getUint8(0)] ?? 'linked',
         battery: charge && caseLevel(charge),
         signal: dbm,
-        weak: dbm !== null && dbm < limit,
+        bars: signalBars(dbm, caseStatus?.bars),
       };
       if (closed) return;
       if (Object.keys(next).some(key => next[key] !== caseStatus?.[key])) {

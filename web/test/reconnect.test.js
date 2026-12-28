@@ -70,10 +70,10 @@ function setup(t) {
   const errors = []
   const links = []
   const charges = []
-  const weak = []
+  const bars = []
   const signals = []
   return {
-    controller, drop, readings, errors, packets, links, charges, weak, signals, state,
+    controller, drop, readings, errors, packets, links, charges, bars, signals, state,
     probe(value) { probeState = value },
     signal(value) { signal = value },
     chargeCase(...values) { caseBytes = values.length ? values : null },
@@ -81,7 +81,7 @@ function setup(t) {
       const selected = saved ? await rememberedProbe(saved) : await requestProbe()
       await connectProbe(selected, {
         onReading(p) { packets.push(p); readings.push(p.internal) },
-        onCase(status) { links.push(status.probe); charges.push(status.battery); weak.push(status.weak); signals.push(status.signal) },
+        onCase(status) { links.push(status.probe); charges.push(status.battery); bars.push(status.bars); signals.push(status.signal) },
         onRetry: () => retry,
         onError: e => errors.push(e.message),
         signal: controller.signal,
@@ -258,10 +258,11 @@ test('the probe signal is reported, with a weak warning that does not flicker ne
   const link = setup(t)
   link.probe(0)
   await link.connect()
-  for (const dbm of [-86, -83, -86, -79, -83, -127]) { // The case sends -127 when it has no signal reading.
+  const readings = [-62, -60, -74, -86, -83, -86, -79, -83, -68, -56, -127]
+  for (const dbm of readings) {
     link.signal(dbm)
     await link.advance(2000, 'ready')
   }
-  assert.deepEqual(link.signals, [-25, -86, -83, -86, -79, -83, null])
-  assert.deepEqual(link.weak, [false, true, true, true, false, false, false])
+  assert.deepEqual(link.signals, [-25, ...readings.slice(0, -1), null])
+  assert.deepEqual(link.bars, [4, 3, 3, 2, 1, 1, 1, 2, 2, 3, 4, 0])
 })

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Bluetooth, Battery, BellRing, CircleAlert, Signal, Smartphone } from 'lucide-react'
+import { Bluetooth, Battery, BellRing, CircleAlert, Smartphone } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader } from '@/components/ui/empty'
 import { Separator } from '@/components/ui/separator'
@@ -169,9 +169,13 @@ function App() {
         </span>
         <Charge label="Probe" level={point.battery}/>
         <Charge label="Case" level={caseStatus?.battery}/>
-        {!stale && caseStatus?.signal != null && <span className="flex items-center gap-1 text-sm text-muted-foreground" title="How well the case hears the probe. Closer to 0 is stronger.">
-          <Signal className="size-4" aria-hidden="true"/>Signal {caseStatus.signal} dBm
-        </span>}
+        {!stale && caseStatus?.bars > 0 && <svg width="22" height="16" viewBox="0 0 22 16" fill="currentColor" role="img"
+          aria-label={`Probe to case signal: ${caseStatus.bars} of 4 bars`}>
+          <title>{`Probe to case: ${caseStatus.signal} dBm`}</title>
+          {[4, 8, 12, 16].map((height, i) =>
+            <rect key={height} x={i * 6} y={16 - height} width="4" height={height} rx="1" opacity={i < caseStatus.bars ? 1 : 0.22}/>
+          )}
+        </svg>}
         <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
           {((live && !stale) || mode === 'demo') && !session.restUntil && <TargetDialog session={session} unit={unit} onSave={monitor.setTarget}/>}
           {live ? <Button variant="outline" onClick={monitor.stop}><Smartphone data-icon="inline-start"/>Release to phone</Button> :
@@ -179,7 +183,7 @@ function App() {
         </div>
       </div>}
       {notice && <Alert><Bluetooth/><AlertTitle>{notice.title}</AlertTitle><AlertDescription>{notice.text}</AlertDescription></Alert>}
-      {caseStatus?.weak && !notice && !reconnecting && <Alert><Bluetooth/><AlertTitle>Weak probe signal</AlertTitle>
+      {caseStatus?.bars === 1 && !notice && !reconnecting && <Alert><Bluetooth/><AlertTitle>Weak probe signal</AlertTitle>
         <AlertDescription>Move the case closer to the probe, or you may lose readings and alerts.</AlertDescription>
       </Alert>}
       {waiting && !notice && <Alert><Bluetooth/><AlertTitle>Waiting for probe</AlertTitle>
