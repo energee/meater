@@ -19,7 +19,7 @@ export function TargetDialog({ target, unit, onSave }) {
     <DialogContent>
       <DialogHeader>
         <DialogTitle>Temperature alert</DialogTitle>
-        <DialogDescription>Ember will sound once when every internal sensor reaches your target. Keep this tab open and the device awake.</DialogDescription>
+        <DialogDescription>Ember will sound once when the probe reaches your target. Keep this tab open and the device awake.</DialogDescription>
       </DialogHeader>
       <form className="flex flex-col gap-6" onSubmit={event => {
         event.preventDefault()
@@ -27,7 +27,7 @@ export function TargetDialog({ target, unit, onSave }) {
         save(unit === 'F' ? (value - 32) / 1.8 : value)
       }}>
         <FieldGroup><Field>
-          <FieldLabel htmlFor="target">Internal target (°{unit})</FieldLabel>
+          <FieldLabel htmlFor="target">Probe target (°{unit})</FieldLabel>
           <Input id="target" name="target" type="number" min={convert(1, unit)} max={convert(100, unit)} step="0.1" required defaultValue={target == null ? '' : convert(target, unit).toFixed(1)}/>
           <FieldDescription>Finish time is an estimate based on recent heating, not a food safety check.</FieldDescription>
         </Field></FieldGroup>

@@ -13,7 +13,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Spinner } from '@/components/ui/spinner'
 import { useMonitor } from './useMonitor'
 import { estimate } from './cooks'
-import { HistoryChart, SensorReadings, convert } from './HistoryChart'
+import { HistoryChart, convert } from './HistoryChart'
 import { TargetDialog, CookHistory } from './Dialogs'
 import './index.css'
 
@@ -30,7 +30,7 @@ function Dial({ point, target, unit }) {
   const fraction = point && target ? Math.max(0, Math.min(1, point.internal / target)) : 0
   const arc = 'M56 219 A122 122 0 1 1 244 219'
   return <Card>
-    <CardHeader className="justify-center"><CardTitle>{point?.sensors ? 'Lowest internal temperature' : 'Internal temperature'}</CardTitle></CardHeader>
+    <CardHeader className="justify-center"><CardTitle>Probe</CardTitle></CardHeader>
     <CardContent className="flex flex-1 flex-col justify-center gap-3">
       <div className="relative mx-auto w-full max-w-72">
         <svg viewBox="0 0 300 240" fill="none" strokeWidth="12" aria-hidden="true">
@@ -155,7 +155,6 @@ function App() {
             <EmptyContent>{available && connectControls}<Button variant="outline" disabled={pending} onClick={() => monitor.view()}>View sample cook</Button></EmptyContent>
           </Empty></Card>}
       </div>
-      {point?.sensors && <SensorReadings sensors={point.sensors} unit={unit}/>}
       {session?.target != null && <Timing session={session} live={live} stale={stale || mode === 'ended' || mode === 'saved'}/>}
       <footer className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
         <span className="flex items-center gap-2"><ShieldCheck className="size-4"/>Readings stay in this browser</span>
