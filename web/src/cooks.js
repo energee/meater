@@ -78,11 +78,15 @@ export function pullEstimate(points, target) {
 
 // Rest suggestions are culinary estimates by size, separate from FoodSafety.gov minimums.
 const wholeCut = { minimum: 63, choices: { Medium: 63, 'Medium well': 68, 'Well done': 72 } }
+const beefAndLamb = {
+  ...wholeCut,
+  choices: { Rare: (125 - 32) / 1.8, 'Medium rare': (135 - 32) / 1.8, ...wholeCut.choices },
+}
 const poultry = { group: 'Poultry', minimum: 74, choices: { 'Fully cooked': 74 } }
 const barbecue = { minimum: 63, choices: { 'Check tenderness': 93 }, byWeight: true, exact: true }
 export const cuts = {
-  Steak: { ...wholeCut, group: 'Beef', rest: [3, 5, 10] },
-  'Beef roast': { ...wholeCut, group: 'Beef', rest: [10, 20, 30], byWeight: true },
+  Steak: { ...beefAndLamb, group: 'Beef', rest: [3, 5, 10] },
+  'Beef roast': { ...beefAndLamb, group: 'Beef', rest: [10, 20, 30], byWeight: true },
   Brisket: { ...barbecue, group: 'Beef', rest: [20, 30, 60] },
   'Beef burger': { group: 'Beef', minimum: 71.2, choices: { 'Fully cooked': 71.2 }, rest: [3, 4, 5] },
   'Pork chop': { ...wholeCut, group: 'Pork', rest: [3, 5, 8] },
@@ -94,8 +98,8 @@ export const cuts = {
   'Whole chicken': { ...poultry, rest: [10, 15, 20], byWeight: true },
   'Turkey breast': { ...poultry, rest: [10, 15, 20], byWeight: true },
   'Whole turkey': { ...poultry, rest: [20, 25, 30], byWeight: true, largeBird: true },
-  'Lamb chop': { ...wholeCut, group: 'Lamb', rest: [3, 5, 8] },
-  'Leg of lamb': { ...wholeCut, group: 'Lamb', rest: [10, 15, 25], byWeight: true },
+  'Lamb chop': { ...beefAndLamb, group: 'Lamb', rest: [3, 5, 8] },
+  'Leg of lamb': { ...beefAndLamb, group: 'Lamb', rest: [10, 15, 25], byWeight: true },
   Salmon: { group: 'Fish', minimum: 63, choices: { 'Fully cooked': 63 }, rest: [3, 4, 5] },
 }
 

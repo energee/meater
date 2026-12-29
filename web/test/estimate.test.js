@@ -1,7 +1,7 @@
 // Checks the time to target and when to take the meat out to rest.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { estimate, pullEstimate, pullWait } from '../src/cooks.js'
+import { cuts, estimate, pullEstimate, pullWait } from '../src/cooks.js'
 
 // Five minutes of steady heating: every sensor gains 1°C a minute.
 const cook = (sensors, ambient) => Array.from({ length: 31 }, (_, i) => {
@@ -32,6 +32,17 @@ test('custom targets and single-sensor probes wait for the coldest reading', () 
   const single = points.map(({ internal, time }) => ({ internal, time }))
   assert.equal(minutes(pullWait(single, 68, { cut: 'Steak' })), 3)
   assert.equal(pullWait(single, 65, { cut: 'Steak' }), 0)
+})
+
+test('rare and medium rare wait for the coldest sensor, not predicted carryover', () => {
+  for (const cut of ['Steak', 'Beef roast', 'Lamb chop', 'Leg of lamb']) {
+    for (const [choice, fahrenheit] of [['Rare', 125], ['Medium rare', 135]]) {
+      const target = cuts[cut].choices[choice]
+      const c = (fahrenheit - 32) / 1.8
+      assert.equal(minutes(pullWait(cook([c - 1, c + 3, c + 4], 120), target, { cut })), 1)
+      assert.equal(pullWait(cook([c, c + 3, c + 4], 120), target, { cut }), 0)
+    }
+  }
 })
 
 test('brisket and pork shoulder use the coldest reading for tenderness checks', () => {

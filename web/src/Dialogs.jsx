@@ -64,7 +64,8 @@ function CookForm({ session, unit, save }) {
         <FieldLabel htmlFor="cut">Cut</FieldLabel>
         <Select value={cut} onValueChange={next => {
           setCut(next)
-          if (cuts[next]) setChoice(Object.keys(cuts[next].choices)[0])
+          const choices = cuts[next]?.choices
+          if (choices) setChoice('Medium' in choices ? 'Medium' : Object.keys(choices)[0])
           if (restSizes(cuts[next], unit) !== sizes) setSize(1)
         }}>
           <SelectTrigger id="cut" className="w-full"><SelectValue/></SelectTrigger>
@@ -83,9 +84,11 @@ function CookForm({ session, unit, save }) {
           <ToggleGroup aria-labelledby="doneness-label" className="flex-wrap" variant="outline" value={[choice]} onValueChange={([v]) => v && setChoice(v)}>
             {Object.keys(preset.choices).map(name => <ToggleGroupItem key={name} value={name}>{name}</ToggleGroupItem>)}
           </ToggleGroup> : <span>{choice}</span>}
-        <FieldDescription>{!preset.exact && target > preset.minimum && session.points.at(-1).sensors
+        {target < preset.minimum ?
+          <FieldDescription>Exact alert at {format(target)}. Below the USDA minimum of 145°F (63°C) followed by a 3-minute rest.</FieldDescription> :
+          <FieldDescription>{!preset.exact && target > preset.minimum && session.points.at(-1).sensors
           ? `Allowing for carryover, the pull alert may sound from ${format(preset.minimum)}.`
-          : `Alert at ${format(target)}.`} {preset.exact ? 'Check for tenderness before pulling.' : 'Verify the thickest part before removing from heat.'}</FieldDescription>
+          : `Alert at ${format(target)}.`} {preset.exact ? 'Check for tenderness before pulling.' : 'Verify the thickest part before removing from heat.'}</FieldDescription>}
       </Field> : <Field>
         <FieldLabel htmlFor="target">Probe target (°{unit})</FieldLabel>
         <Input id="target" name="target" type="number" min={convert(1, unit)} max={convert(100, unit)} step="0.1" required defaultValue={session.target == null ? '' : convert(session.target, unit).toFixed(1)}/>

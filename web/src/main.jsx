@@ -57,27 +57,30 @@ function CookStage({ monitor, stale }) {
   const paused = stale || mode === 'ended'
   if (mode === 'saved') return <p>{label}{restUntil && ` · Rest started ${clock(restUntil - plan.minutes * 60000)}`}</p>
   if (!restUntil && (!reached || paused)) return <p className="text-sm text-muted-foreground">{label} · {plan.minutes} min rest</p>
-  const canServe = rested && !paused && peak >= target
+  const belowMinimum = target < cuts[plan.cut]?.minimum
+  const targetMet = rested && !paused && peak >= target
   function finish() {
     monitor.stop()
     monitor.reset()
   }
   return <Alert>
     <BellRing/>
-    <AlertTitle>{!restUntil ? 'Pull alert' : !rested ? <RestCountdown until={restUntil}/> :
-      canServe ? 'Rest complete · Check before serving' : 'Rest complete · Check temperature'}</AlertTitle>
+    <AlertTitle>{!restUntil ? (belowMinimum ? 'Temperature alert' : 'Pull alert') : !rested ? <RestCountdown until={restUntil}/> :
+      targetMet && !belowMinimum ? 'Rest complete · Check before serving' : 'Rest complete · Check temperature'}</AlertTitle>
     <AlertDescription className="flex flex-col items-start gap-3">
       {!restUntil ? <>
         {session.points.at(-1).internal < target ? 'Carryover may finish the cook during rest. ' : 'Target reached. '}
-        {cuts[plan.cut]?.exact ? 'Check tenderness. If the probe slides in easily, take the meat off the heat.' : 'Verify the internal temperature, then take the food off the heat.'}
+        {belowMinimum ? 'The USDA recommends 145°F (63°C) before resting for at least 3 minutes.' :
+          cuts[plan.cut]?.exact ? 'Check tenderness. If the probe slides in easily, take the meat off the heat.' : 'Verify the internal temperature, then take the food off the heat.'}
         <Button onClick={startRest}>Start {plan.minutes} min rest</Button>
       </> : <>
         {label} · Peak since pull {convert(peak, unit).toFixed(1)}°{unit}
         {rested && <p>{paused ? 'No fresh reading. Verify with a thermometer before serving.' :
-          !canServe ? 'The probe didn’t reach your target. Return to heat and resume cooking.' :
+          belowMinimum ? 'Your target was below the USDA minimum. Resting alone does not make it safe.' :
+          !targetMet ? 'The probe didn’t reach your target. Return to heat and resume cooking.' :
           'Target reached. Verify the thickest part is safe before serving.'}</p>}
         {!paused && <div className="flex flex-wrap gap-2">
-          {canServe && <Button onClick={finish}>Finish cook</Button>}
+          {targetMet && <Button onClick={finish}>Finish cook</Button>}
           <Button variant="outline" onClick={() => setTarget(target, plan)}>Resume cooking</Button>
         </div>}
       </>}

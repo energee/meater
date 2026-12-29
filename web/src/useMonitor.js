@@ -80,8 +80,8 @@ export function useMonitor() {
 
   function checkPull(meta, points) {
     // The handle cools as soon as food leaves the heat. Keep the rest action
-    // available once alerted, but never below the cut's minimum.
-    const minimum = cuts[meta.plan?.cut]?.minimum ?? meta.target
+    // available once alerted. Lower doneness targets are exact alerts only.
+    const minimum = Math.min(meta.target, cuts[meta.plan?.cut]?.minimum ?? meta.target)
     const ready = Boolean(meta.plan && points.at(-1).internal >= minimum &&
       (meta.alerted || pullWait(points, meta.target, meta.plan) === 0))
     setReached(ready)
