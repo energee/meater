@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Bell, Trash2 } from 'lucide-react'
+import { Bell, Pencil, Trash2 } from 'lucide-react'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Switch } from '@/components/ui/switch'
 import { Button } from '@/components/ui/button'
@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
-import { convert } from './HistoryChart'
+import { convert } from './history'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { cuts, restSizes, savedCooks, removeCook } from './cooks'
 
@@ -141,6 +141,37 @@ export function TargetDialog({ session, unit, onSave }) {
   </Dialog>
 }
 
+export function ProbeName({ name, onSave, slots, id }) {
+  const [open, setOpen] = useState(false)
+  const [problem, setProblem] = useState('')
+  return <Dialog open={open} onOpenChange={setOpen}>
+    <DialogTrigger render={<Button variant="ghost" size="icon" aria-label={`Rename ${name}`}/>}><Pencil/></DialogTrigger>
+    <DialogContent>
+      <DialogHeader>
+        <DialogTitle>Name this probe</DialogTitle>
+        <DialogDescription>This name appears on the chart and in cook history.</DialogDescription>
+      </DialogHeader>
+      <form className="flex flex-col gap-4" onSubmit={event => {
+        event.preventDefault()
+        const value = event.currentTarget.elements.probeName.value.trim()
+        if (slots.some(slot => slot.id !== id && (slot.session?.name || slot.name) === value)) {
+          setProblem('Another probe already has this name.')
+          return
+        }
+        onSave(value)
+        setOpen(false)
+      }}>
+        <FieldGroup><Field>
+          <FieldLabel htmlFor="probeName">Probe name</FieldLabel>
+          <Input id="probeName" name="probeName" defaultValue={name} required maxLength={40} pattern=".*\S.*" aria-invalid={Boolean(problem)} onChange={() => setProblem('')}/>
+          {problem && <p role="alert">{problem}</p>}
+        </Field></FieldGroup>
+        <DialogFooter><Button type="submit">Save name</Button></DialogFooter>
+      </form>
+    </DialogContent>
+  </Dialog>
+}
+
 export function CookHistory({ disabled, onView, onRemove }) {
   const [open, setOpen] = useState(false)
   const [cooks, setCooks] = useState(null)
@@ -171,7 +202,7 @@ export function CookHistory({ disabled, onView, onRemove }) {
         <ul className="max-h-[60vh] divide-y overflow-y-auto">
           {cooks.map(cook => <li className="flex items-center gap-2 py-2" key={cook.id}>
             <Button className="h-auto flex-1 flex-col items-start" variant="ghost" onClick={() => { setOpen(false); onView(cook) }}>
-              {cook.plan?.cut || cook.name}<span>{new Date(cook.start).toLocaleString()}</span>
+              {cook.name}{cook.plan?.cut && ` · ${cook.plan.cut}`}<span>{new Date(cook.start).toLocaleString()}</span>
             </Button>
             <Button variant="outline" size="icon" aria-label={`Delete ${cook.name} cook`} onClick={() => remove(cook)}><Trash2/></Button>
           </li>)}

@@ -16,6 +16,12 @@ Use **Plan cook** to set a temperature alert and a suggested or custom rest time
 
 Cooking estimates are not safety checks. Verify [safe internal temperatures and rest times](https://www.foodsafety.gov/food-safety-charts/safe-minimum-internal-temperatures) before serving.
 
+## Monitor multiple probes
+
+Choose **Add probe** and pair each additional device separately. Use the pencil beside a probe’s name to label it. Each probe has its own plan, alerts, rest timer, and connection. Releasing one to your phone leaves the others running.
+
+In **Temperature history**, select the probes to compare and switch between **Probe** and **Ambient**. Each cook is saved separately in this browser.
+
 ## Run locally
 
 With Node.js 24 and npm installed, run from the repository root:

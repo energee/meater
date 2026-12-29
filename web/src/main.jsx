@@ -6,10 +6,11 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader } from '@/components
 import { Separator } from '@/components/ui/separator'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Spinner } from '@/components/ui/spinner'
-import { useMonitor } from './useMonitor'
+import { useDashboard, useMonitor } from './useMonitor'
 import { cuts, estimate, pullEstimate, pullWait } from './cooks'
-import { HistoryChart, convert } from './HistoryChart'
-import { TargetDialog, CookHistory, Settings } from './Dialogs'
+import { HistoryChart, CombinedHistory } from './HistoryChart'
+import { convert } from './history'
+import { TargetDialog, CookHistory, Settings, ProbeName } from './Dialogs'
 import logo from './meater.svg'
 import './index.css'
 
@@ -135,57 +136,52 @@ function Timing({ session, live, stale }) {
     </dl>
 }
 
-function App() {
-  const monitor = useMonitor()
+function ProbePanel({ slot, dashboard, multiple }) {
+  const monitor = useMonitor(slot, dashboard)
   const { session, mode, pending, waiting, caseStatus, device, error, storageError, unit } = monitor
   const [expired, setExpired] = useState(null)
   const reconnecting = mode === 'reconnecting'
   const live = mode === 'live' || reconnecting
   const point = session?.points.at(-1)
   const notice = notices[pending && caseStatus?.probe === 'lost' ? 'searching' : caseStatus?.probe]
-  const stale = Boolean(notice) || reconnecting || (live && expired === point.time)
+  const stale = Boolean(notice) || reconnecting || pending || (live && expired === point.time)
   useEffect(() => {
     if (!live) return
     const timer = setTimeout(() => setExpired(point.time), 60000)
     return () => clearTimeout(timer)
   }, [live, point?.time])
-  const connectControls = <>
-    <Button disabled={pending || !available} onClick={() => monitor.connect()} size="lg">
-      {pending ? <Spinner data-icon="inline-start"/> : <Bluetooth data-icon="inline-start"/>}
-      {notice?.label ?? (waiting ? 'Waiting for probe…' : pending ? 'Connecting…' : device ? `Reconnect ${device.name || 'probe'}` : 'Connect probe')}
-    </Button>
-    {pending ? <Button variant="outline" onClick={monitor.stop}>Cancel</Button> :
-      device && <Button variant="outline" onClick={() => monitor.connect(true)}>Choose another probe</Button>}
-  </>
-  return <>
-    <header className="shell">
-      <nav className="flex h-16 items-center border-b" aria-label="Ember">
-        <img src={logo} alt="MEATER" width="120" height="24" className="mr-auto h-auto min-w-0 max-w-[32vw]"/>
-        <CookHistory disabled={live || pending} onView={monitor.view} onRemove={id => { if (session?.id === id) monitor.reset() }}/>
-        <Settings unit={unit} changeUnit={monitor.changeUnit} autoReconnect={monitor.autoReconnect} changeAutoReconnect={monitor.changeAutoReconnect}/>
-      </nav>
-    </header>
-    <main className="shell flex flex-col gap-5 py-6 sm:py-8">
-      {session && <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-        <h1 className="text-xl font-medium tracking-tight">{session.name}</h1>
+  const name = session?.name || slot.name
+  return <section aria-label={name} className="flex min-w-0 flex-col gap-5" data-multiple={multiple}>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+        <div className="flex min-w-0 items-center gap-1">
+          <h1 className="text-xl font-medium tracking-tight">{name}</h1>
+          {session && device && <ProbeName name={name} onSave={monitor.rename} slots={dashboard.slots} id={slot.id}/>}
+        </div>
         <span className="flex items-center gap-2 text-sm text-muted-foreground">
-          {reconnecting && !notice && <Spinner/>}{notice?.label ?? (stale && !reconnecting ? 'Stale reading' : labels[mode])}
+          {(pending || reconnecting) && !notice && <Spinner/>}
+          {notice?.label ?? (pending ? 'Connecting…' : stale && !reconnecting ? 'Stale reading' : labels[mode])}
         </span>
-        <Charge label="Probe" level={point.battery}/>
-        <Charge label="Case" level={caseStatus?.battery}/>
-        {!stale && caseStatus?.bars > 0 && <svg width="22" height="16" viewBox="0 0 22 16" fill="currentColor" role="img"
-          aria-label={`Probe to case signal: ${caseStatus.bars} of 4 bars`}>
-          <title>{`Probe to case: ${caseStatus.signal} dBm`}</title>
-          {[4, 8, 12, 16].map((height, i) =>
-            <rect key={height} x={i * 6} y={16 - height} width="4" height={height} rx="1" opacity={i < caseStatus.bars ? 1 : 0.22}/>
-          )}
-        </svg>}
+        <div className="flex flex-wrap items-center gap-3 empty:hidden">
+          <Charge label="Probe" level={point?.battery}/>
+          <Charge label="Case" level={caseStatus?.battery}/>
+          {!stale && caseStatus?.bars > 0 && <svg width="22" height="16" viewBox="0 0 22 16" fill="currentColor" role="img"
+            aria-label={`Probe to case signal: ${caseStatus.bars} of 4 bars`}>
+            <title>{`Probe to case: ${caseStatus.signal} dBm`}</title>
+            {[4, 8, 12, 16].map((height, i) =>
+              <rect key={height} x={i * 6} y={16 - height} width="4" height={height} rx="1" opacity={i < caseStatus.bars ? 1 : 0.22}/>
+            )}
+          </svg>}
+        </div>
         <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
           {((live && !stale) || mode === 'demo') && !session.restUntil && <TargetDialog session={session} unit={unit} onSave={monitor.setTarget}/>}
           {live ? <Button variant="outline" onClick={monitor.stop}><Smartphone data-icon="inline-start"/>Release to phone</Button> :
-            <><Button variant="ghost" disabled={pending} onClick={monitor.reset}>{mode === 'ended' ? 'End cook' : 'Close'}</Button>{available && connectControls}</>}
+            pending ? <Button variant="outline" onClick={session ? monitor.stop : monitor.reset}>Cancel</Button> :
+            <>
+              <Button variant="ghost" onClick={monitor.reset}>{device && session ? 'End cook' : 'Close'}</Button>
+              {device && <Button variant="outline" onClick={monitor.connect}>Reconnect</Button>}
+            </>}
         </div>
-      </div>}
+      </div>
       {notice && <Alert><Bluetooth/><AlertTitle>{notice.title}</AlertTitle><AlertDescription>{notice.text}</AlertDescription></Alert>}
       {caseStatus?.bars === 1 && !notice && !reconnecting && <Alert><Bluetooth/><AlertTitle>Weak probe signal</AlertTitle>
         <AlertDescription>Move the case closer to the probe, or you may lose readings and alerts.</AlertDescription>
@@ -193,23 +189,63 @@ function App() {
       {waiting && !notice && <Alert><Bluetooth/><AlertTitle>Waiting for probe</AlertTitle>
         <AlertDescription>Close the MEATER app on your phone and keep the probe nearby. Ember will retry automatically.</AlertDescription>
       </Alert>}
-      {mode === 'ended' && !pending && !error && <Alert><Smartphone/><AlertTitle>Probe released</AlertTitle>
+      {mode === 'ended' && session && !pending && !error && <Alert><Smartphone/><AlertTitle>Probe released</AlertTitle>
         <AlertDescription>Open MEATER on your phone. Ember won’t reconnect until you ask. Reconnect here to resume this cook.</AlertDescription>
       </Alert>}
       {error && <Alert variant="destructive"><CircleAlert/><AlertTitle>Connection or storage problem</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
       {storageError && <Alert><CircleAlert/><AlertTitle>History unavailable</AlertTitle><AlertDescription>Allow browser storage to save new readings. Live readings still work.</AlertDescription></Alert>}
-      {!notice && (reconnecting ? <Alert><Bluetooth/><AlertTitle>Connection lost. Showing the last reading.</AlertTitle>
+      {!notice && !pending && (reconnecting ? <Alert><Bluetooth/><AlertTitle>Connection lost. Showing the last reading.</AlertTitle>
         <AlertDescription>Ember will keep trying this probe. Keep it nearby and this tab open. Alerts resume when readings return.</AlertDescription>
       </Alert> : stale && <Alert><CircleAlert/><AlertTitle>No new reading for over a minute. Check the probe and reconnect.</AlertTitle></Alert>)}
-      {session ? <>
+      {session && <>
         <CookStage monitor={monitor} stale={stale}/>
         <Readings point={point} target={session.target} unit={unit}/>
-        <Separator/>
-        <HistoryChart points={session.points} target={session.target} unit={unit}/>
+        {!multiple && <>
+          <Separator/>
+          <HistoryChart points={session.points} target={session.target} unit={unit}/>
+        </>}
         {session.target != null && !session.restUntil && <Timing session={session} live={live} stale={stale || mode === 'ended' || mode === 'saved'}/>}
         {(!live || stale) && <p className="text-sm text-muted-foreground">
           {mode === 'demo' ? 'Simulated temperatures' : `Last reading ${new Date(point.time).toLocaleString()}`}
         </p>}
+      </>}
+  </section>
+}
+
+function App() {
+  const dashboard = useDashboard()
+  const { slots, pending, device, error, unit, connect, view, remove } = dashboard
+  const multiple = slots.length > 1
+  const hasProbes = slots.some(slot => slot.device)
+  const sessions = slots.filter(slot => slot.session)
+  const connectControls = available && <>
+    <Button disabled={pending} onClick={() => connect(hasProbes)} size="lg">
+      {pending ? <Spinner data-icon="inline-start"/> : <Bluetooth data-icon="inline-start"/>}
+      {hasProbes ? 'Add probe' : device ? `Reconnect ${device.name || 'probe'}` : 'Connect probe'}
+    </Button>
+    {!hasProbes && device && <Button variant="outline" disabled={pending} onClick={() => connect(true)}>Choose another probe</Button>}
+  </>
+  return <>
+    <header className="shell">
+      <nav className="flex h-16 items-center border-b" aria-label="Ember">
+        <img src={logo} alt="MEATER" width="120" height="24" className="mr-auto h-auto min-w-0 max-w-[32vw]"/>
+        <CookHistory disabled={hasProbes || pending} onView={view} onRemove={id => {
+          if (slots[0]?.session?.id === id) remove(slots[0].id)
+        }}/>
+        <Settings unit={unit} changeUnit={dashboard.changeUnit} autoReconnect={dashboard.autoReconnect} changeAutoReconnect={dashboard.changeAutoReconnect}/>
+      </nav>
+    </header>
+    <main className="shell flex flex-col gap-5 py-6 sm:py-8">
+      {error && <Alert variant="destructive"><CircleAlert/><AlertTitle>Could not open probe or cook</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
+      {slots.length > 0 ? <>
+        {available && <div className="flex flex-wrap items-center justify-between gap-3">
+          {hasProbes && <span className="text-sm text-muted-foreground">{slots.length} {multiple ? 'probes' : 'probe'}</span>}
+          {connectControls}
+        </div>}
+        <div className={multiple ? 'grid gap-6 md:grid-cols-2' : 'min-w-0'}>
+          {slots.map(slot => <ProbePanel key={slot.id} slot={slot} dashboard={dashboard} multiple={multiple}/>)}
+        </div>
+        {multiple && sessions.length > 0 && <CombinedHistory slots={sessions} unit={unit}/>}
       </> : <Empty className="mx-auto w-full max-w-2xl gap-8 px-0 py-12 md:px-0 md:py-20">
         <EmptyHeader>
           <h1 className="text-3xl font-medium tracking-tight">{available ? 'Connect your MEATER' : 'Web Bluetooth unavailable'}</h1>
@@ -225,7 +261,7 @@ function App() {
             <dd className="text-muted-foreground">Keep the case near the probe. Choose MEATER+ or lowercase meater2 (the case), not uppercase MEATER2 (the probe).</dd>
           </div>
         </dl>}
-        <EmptyContent className="gap-3">{available && connectControls}<Button variant="ghost" disabled={pending} onClick={() => monitor.view()}>View sample cook</Button></EmptyContent>
+        <EmptyContent className="gap-3">{connectControls}<Button variant="ghost" disabled={pending} onClick={() => view()}>View sample cook</Button></EmptyContent>
         <p className="text-sm text-muted-foreground">Readings stay in this browser. No account needed.</p>
       </Empty>}
     </main>

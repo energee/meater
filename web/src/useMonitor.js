@@ -22,19 +22,95 @@ function sound(context) {
   tone.stop(context.currentTime + 0.65)
 }
 
-export function useMonitor() {
-  const [session, setSession] = useState(null)
-  const [mode, setMode] = useState('idle')
+export function useDashboard() {
+  const [slots, setSlots] = useState([])
+  const [device, setDevice] = useState(null)
   const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+  const [autoReconnect, setAutoReconnect] = useState(() => preference('retry') !== 'false')
+  const [unit, setUnit] = useState(() => preference('unit') === 'C' ? 'C' : 'F')
+  const nextNumber = useRef(1)
+
+  useEffect(() => {
+    rememberedProbe(preference('probe')).then(saved => setDevice(current => current ?? saved)).catch(() => {
+      // Some browsers restrict getDevices even when the picker is available.
+    })
+  }, [])
+
+  function changeUnit(value) {
+    setUnit(value)
+    savePreference('unit', value)
+  }
+
+  function changeAutoReconnect(enabled) {
+    setAutoReconnect(enabled)
+    savePreference('retry', enabled)
+  }
+
+  function updateSlot(id, patch) {
+    setSlots(current => current.map(slot => slot.id === id ? { ...slot, ...patch } : slot))
+  }
+
+  function remove(id) {
+    setSlots(current => current.filter(slot => slot.id !== id))
+    setError('')
+  }
+
+  async function connect(chooseAnother = false) {
+    setPending(true)
+    setError('')
+    try {
+      const selected = !chooseAnother && device ? device : await requestProbe()
+      const existing = slots.find(slot => slot.device?.id === selected.id)
+      if (existing) {
+        setError(`${existing.session?.name || existing.name} is already on the dashboard. Choose another probe.`)
+        return
+      }
+      const number = nextNumber.current++
+      const savedName = preference(`name:${selected.id}`)
+      const name = savedName && !slots.some(item => (item.session?.name || item.name) === savedName)
+        ? savedName : `${selected.name || 'MEATER'} · ${number}`
+      const slot = { id: crypto.randomUUID(), device: selected, name, number, mode: 'connecting' }
+      setDevice(selected)
+      setSlots(current => [...current.filter(item => item.device), slot])
+    } catch (problem) {
+      setError(problem.name === 'NotFoundError'
+        ? 'No probe selected. Open this page directly in Chrome or Edge, wake the probe and disconnect other apps.'
+        : problem.message)
+    } finally {
+      setPending(false)
+    }
+  }
+
+  async function view(cook) {
+    setError('')
+    setPending(true)
+    try {
+      const session = cook ? { ...cook, points: await samples(cook.id) } : example()
+      if (!session.points.length) throw new Error('This cook is no longer saved.')
+      setSlots([{ id: crypto.randomUUID(), session, mode: cook ? 'saved' : 'demo' }])
+    } catch (problem) {
+      setError(problem.message)
+    } finally {
+      setPending(false)
+    }
+  }
+
+  return { slots, updateSlot, remove, device, pending, error, connect, view,
+    unit, changeUnit, autoReconnect, changeAutoReconnect }
+}
+
+export function useMonitor(slot, dashboard) {
+  const { device, session, mode } = slot
+  const { unit, autoReconnect } = dashboard
+  const updateSlot = patch => dashboard.updateSlot(slot.id, patch)
+  const [pending, setPending] = useState(Boolean(device))
   const [error, setError] = useState('')
   const [storageError, setStorageError] = useState(false)
   const [reached, setReached] = useState(false)
-  const [device, setDevice] = useState(null)
   const [waiting, setWaiting] = useState(false)
   // Stays set through a dropped link: the case goes silent until the probe is lifted out.
   const [caseStatus, setCaseStatus] = useState(null)
-  const [autoReconnect, setAutoReconnect] = useState(() => preference('retry') !== 'false')
-  const [unit, setUnit] = useState(() => preference('unit') === 'C' ? 'C' : 'F')
   const retryEnabled = useRef(autoReconnect)
   const active = useRef(null)
   const connection = useRef(null)
@@ -47,31 +123,18 @@ export function useMonitor() {
     setPending(false)
     setWaiting(false)
     setCaseStatus(null)
-    if (active.current) setMode('ended')
-  }
-
-  function changeUnit(value) {
-    setUnit(value)
-    savePreference('unit', value)
-  }
-
-  function changeAutoReconnect(enabled) {
-    retryEnabled.current = enabled
-    setAutoReconnect(enabled)
-    savePreference('retry', enabled)
-    if (!enabled && (waiting || mode === 'reconnecting')) stop()
+    updateSlot({ mode: 'ended' })
   }
 
   useEffect(() => {
-    let mounted = true
-    rememberedProbe(preference('probe')).then(saved => {
-      if (mounted && saved) setDevice(current => current ?? saved)
-    }).catch(() => {
-      // Some browsers restrict getDevices even when the picker is available.
-    })
+    retryEnabled.current = autoReconnect
+    if (!autoReconnect && (waiting || mode === 'reconnecting')) stop()
+  }, [autoReconnect, waiting, mode])
+
+  useEffect(() => {
+    if (device) connect()
     window.addEventListener('pagehide', stop)
     return () => {
-      mounted = false
       window.removeEventListener('pagehide', stop)
       connection.current?.abort()
       audio.current?.close()
@@ -103,7 +166,7 @@ export function useMonitor() {
     meta.end = point.time
     if (meta.restUntil) meta.peak = Math.max(meta.peak, point.internal)
     else checkPull(meta, points)
-    setSession({ ...meta, points: points.slice() })
+    updateSlot({ mode: 'live', session: { ...meta, points: points.slice() } })
     if (!live.unsaved) {
       record({ ...meta }, point).catch(() => {
         live.unsaved = true
@@ -112,53 +175,41 @@ export function useMonitor() {
     }
   }
 
-  async function connect(chooseAnother = false) {
+  function connect() {
     if (connection.current) return
     const controller = new AbortController()
     connection.current = controller
     setPending(true)
     setError('')
-    try {
-      const selected = !chooseAnother && device ? device : await requestProbe()
-      if (controller.signal.aborted) return
-      let started = false
-      await connectProbe(selected, {
-        signal: controller.signal,
-        onReading(reading) {
-          if (!started) {
-            started = true
-            setDevice(selected)
-            savePreference('probe', selected.id)
-            if (active.current?.deviceId !== selected.id) {
-              const meta = { id: crypto.randomUUID(), name: selected.name || 'MEATER probe', start: Date.now(), target: null }
-              active.current = { deviceId: selected.id, meta, points: [] }
-              setStorageError(false)
-            }
-            setPending(false)
-            setWaiting(false)
+    updateSlot({ mode: 'connecting' })
+    let started = false
+    connectProbe(device, {
+      signal: controller.signal,
+      onReading(reading) {
+        if (!started) {
+          started = true
+          savePreference('probe', device.id)
+          if (!active.current) {
+            const meta = { id: crypto.randomUUID(), name: slot.name, start: Date.now(), target: null }
+            active.current = { meta, points: [] }
           }
-          update(active.current, reading)
-          setMode('live')
-        },
-        onCase: setCaseStatus,
-        onRetry() {
-          if (!retryEnabled.current) return false
-          if (started) setMode('reconnecting')
-          else setWaiting(true)
-          return true
-        },
-        onError(problem) {
-          stop()
-          setError(problem.message)
-        },
-      })
-    } catch (problem) {
-      if (controller.signal.aborted) return
-      stop()
-      setError(problem.name === 'NotFoundError'
-        ? 'No probe selected. If no Bluetooth picker opened, open this page directly in Chrome or Edge, not an embedded browser. If the list was empty, wake the probe and disconnect other apps.'
-        : problem.message)
-    }
+          setPending(false)
+          setWaiting(false)
+        }
+        update(active.current, reading)
+      },
+      onCase: setCaseStatus,
+      onRetry() {
+        if (!retryEnabled.current) return false
+        if (started) updateSlot({ mode: 'reconnecting' })
+        else setWaiting(true)
+        return true
+      },
+      onError(problem) {
+        stop()
+        setError(problem.message)
+      },
+    })
   }
 
   function enableSound() {
@@ -173,7 +224,12 @@ export function useMonitor() {
       Object.assign(live.meta, changes)
       record({ ...live.meta }, live.points.at(-1)).catch(() => setStorageError(true))
     }
-    setSession(current => ({ ...current, ...changes }))
+    updateSlot({ session: { ...session, ...changes } })
+  }
+
+  function rename(name) {
+    if (device) savePreference(`name:${device.id}`, name)
+    changeCook({ name })
   }
 
   function setTarget(target, plan) {
@@ -203,42 +259,9 @@ export function useMonitor() {
     return () => clearTimeout(timer)
   }, [restUntil, mode, completed])
 
-  async function view(cook) {
-    active.current = null
-    setReached(false)
-    setError('')
-    setPending(true)
-    try {
-      if (cook) {
-        const points = await samples(cook.id)
-        if (!points.length) throw new Error('This cook is no longer saved.')
-        setSession({ ...cook, points })
-        setMode('saved')
-      } else {
-        setSession(example())
-        setMode('demo')
-      }
-    } catch (problem) {
-      setError(problem.message)
-    } finally {
-      setPending(false)
-    }
-  }
-
-  function reset() {
-    active.current = null
-    setReached(false)
-    audio.current?.close()
-    audio.current = null
-    setSession(null)
-    setMode('idle')
-    setError('')
-    setStorageError(false)
-  }
-
   return {
     session, mode, pending, waiting, caseStatus, error, storageError, startRest, reached,
     rested: Boolean(restUntil && completed === restUntil),
-    device, unit, changeUnit, autoReconnect, changeAutoReconnect, connect, stop, setTarget, view, reset,
+    device, unit, connect, stop, setTarget, rename, reset: () => dashboard.remove(slot.id),
   }
 }

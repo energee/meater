@@ -149,6 +149,9 @@ h1 { min-width: 0; overflow-wrap: break-word; }
   font-weight: 500;
 }
 .reading:has(svg), .reading:has(svg) + .reading { padding-top: min(9vw, 4.5rem); }
+[data-multiple="true"] { border-top: 1px solid var(--border); padding-top: 1rem; }
+[data-multiple="true"] .reading { max-width: 14rem; }
+[data-multiple="true"] .reading:has(svg), [data-multiple="true"] .reading:has(svg) + .reading { padding-top: min(9vw, 3rem); }
 .reading svg { position: absolute; top: 0; left: 0; width: 100%; }
 .reading dt {
   display: flex;
