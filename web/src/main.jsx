@@ -208,23 +208,20 @@ function App() {
           {mode === 'demo' ? 'Simulated temperatures' : `Last reading ${new Date(point.time).toLocaleString()}`}
         </footer>}
       </> : <Empty className="mx-auto w-full max-w-2xl gap-8 px-0 py-12 md:px-0 md:py-20">
-        <svg viewBox="0 0 480 48" className="w-full max-w-md" aria-hidden="true">
-          <defs>
-            <linearGradient id="steel" x2="0" y2="1">
-              <stop stopColor="#888b90"/><stop offset=".28" stopColor="#fafafa"/>
-              <stop offset=".6" stopColor="#989da2"/><stop offset=".86" stopColor="#585b60"/><stop offset="1" stopColor="#bfc1c5"/>
-            </linearGradient>
-          </defs>
-          <path d="M8 24 42 16H462Q472 16 472 24T462 32H42Z" fill="url(#steel)"/>
-          <path d="M42 16 34 24 42 32 8 24Z" fill="#ffffff" opacity=".25"/>
-          <path d="M296 16v16m4-16v16" stroke="#353638" strokeWidth="2"/>
-          <rect x="356" y="15" width="99" height="18" rx="2" fill="#242527" stroke="#515356"/>
-          <path d="M358 19h95" stroke="#65676a"/>
-        </svg>
         <EmptyHeader>
           <h1 className="text-3xl font-medium tracking-tight">{available ? 'Connect your MEATER' : 'Web Bluetooth unavailable'}</h1>
-          <EmptyDescription>{available ? 'Take the probe out of its case and close the MEATER app. For Pro, choose MEATER+ or lowercase meater2 (the case), not MEATER2 (the probe).' : 'Open this page in Chrome or Edge on a Mac or Windows PC, or Chrome on Android. Safari and iOS don’t support Web Bluetooth.'}</EmptyDescription>
+          <EmptyDescription>{available ? 'Take the probe out of its charger and close the MEATER app on your phone.' : 'Open this page in Chrome or Edge on a Mac or Windows PC, or Chrome on Android. Safari and iOS don’t support Web Bluetooth.'}</EmptyDescription>
         </EmptyHeader>
+        {available && <dl className="grid w-full max-w-sm gap-4 text-left text-sm">
+          <div>
+            <dt className="font-medium">MEATER or MEATER+</dt>
+            <dd className="text-muted-foreground">Choose MEATER or MEATER+ in the Bluetooth list.</dd>
+          </div>
+          <div>
+            <dt className="font-medium">MEATER Pro</dt>
+            <dd className="text-muted-foreground">Keep the case near the probe. Choose MEATER+ or lowercase meater2 (the case), not uppercase MEATER2 (the probe).</dd>
+          </div>
+        </dl>}
         <EmptyContent className="gap-3">{available && connectControls}<Button variant="ghost" disabled={pending} onClick={() => monitor.view()}>View sample cook</Button></EmptyContent>
         <p className="text-sm text-muted-foreground">Readings stay in this browser. No account needed.</p>
       </Empty>}
