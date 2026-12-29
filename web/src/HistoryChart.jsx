@@ -49,9 +49,10 @@ export function HistoryChart({ points, target, unit }) {
           <CartesianGrid vertical={false}/>
           <XAxis dataKey="time" type="number" domain={data.length === 1 ? [data[0].time - 60000, data[0].time] : ['dataMin', 'dataMax']} tickFormatter={clock.format} axisLine={false} tickLine={false} minTickGap={35} tickMargin={10}/>
           <YAxis width={44} unit="°" domain={['auto','auto']} tickLine={false} axisLine={false}/>
-          {target != null && <ReferenceLine y={convert(target, unit)} ifOverflow="extendDomain" stroke="var(--muted-foreground)" strokeDasharray="5 5"/>}
+          {target != null && <ReferenceLine y={convert(target, unit)} ifOverflow="extendDomain" stroke="var(--muted-foreground)" strokeDasharray="1 4"/>}
           <ChartTooltip content={<ChartTooltipContent labelFormatter={(_, payload) => clock.format(payload[0].payload.time)} formatter={(value, key) => `${series[key].label} ${value.toFixed(1)}°${unit}`}/>}/>
-          {keys.map(key => <Line key={key} dataKey={key} stroke={`var(--color-${key})`} strokeWidth={2.5} dot={data.length === 1} isAnimationActive={false}/>)}
+          {keys.map(key => <Line key={key} dataKey={key} stroke={`var(--color-${key})`} strokeWidth={2}
+            strokeDasharray={key === 'ambient' ? '6 4' : undefined} dot={data.length === 1} isAnimationActive={false}/>)}
         </LineChart>
       </ChartContainer>
   </section>
