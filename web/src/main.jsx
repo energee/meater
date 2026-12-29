@@ -207,9 +207,9 @@ function App() {
         <Separator/>
         <HistoryChart points={session.points} target={session.target} unit={unit}/>
         {session.target != null && !session.restUntil && <Timing session={session} live={live} stale={stale || mode === 'ended' || mode === 'saved'}/>}
-        {(!live || stale) && <footer className="text-sm text-muted-foreground">
+        {(!live || stale) && <p className="text-sm text-muted-foreground">
           {mode === 'demo' ? 'Simulated temperatures' : `Last reading ${new Date(point.time).toLocaleString()}`}
-        </footer>}
+        </p>}
       </> : <Empty className="mx-auto w-full max-w-2xl gap-8 px-0 py-12 md:px-0 md:py-20">
         <EmptyHeader>
           <h1 className="text-3xl font-medium tracking-tight">{available ? 'Connect your MEATER' : 'Web Bluetooth unavailable'}</h1>
@@ -229,6 +229,11 @@ function App() {
         <p className="text-sm text-muted-foreground">Readings stay in this browser. No account needed.</p>
       </Empty>}
     </main>
+    <footer className="shell mt-auto py-6 text-center text-sm text-muted-foreground">
+      <a href="https://github.com/energee/meater" target="_blank" rel="noopener noreferrer" className="underline underline-offset-4 hover:text-foreground">
+        the official unoffical meater dashbaord
+      </a>
+    </footer>
   </>
 }
 
