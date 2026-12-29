@@ -14,7 +14,11 @@ Choose **View sample cook** to try the charts, doneness presets, and rest timer 
    - **MEATER or MEATER+:** Choose `MEATER` or `MEATER+`.
    - **MEATER Pro:** Keep the case nearby. Choose `MEATER+` or lowercase `meater2` (the case), not `MEATER2` (the probe).
 
-Use **Plan cook** to set a temperature alert and a suggested or custom rest time. Keep the tab open and your device awake for alerts. Choose **Release to phone** to switch back to the MEATER app.
+Use **Plan cook** to set an alert. Expand **Rest** to change the size or enter a custom time. The next cook remembers your last cut and doneness. Click the target beneath the probe temperature to edit it.
+
+**Timing details** shows elapsed time and when to take the food off the heat. **Focus mode** enlarges the readings and hides the chart. Keep the tab visible for alerts. The dashboard asks supported browsers to keep the screen awake during a cook.
+
+To switch back to the MEATER app, open the probe’s **…** menu and choose **Release to phone**.
 
 Cooking estimates are not safety checks. Verify [safe internal temperatures and rest times](https://www.foodsafety.gov/food-safety-charts/safe-minimum-internal-temperatures) before serving.
 

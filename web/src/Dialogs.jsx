@@ -1,5 +1,7 @@
 import { useState } from 'react'
-import { Bell, Pencil, Trash2 } from 'lucide-react'
+import { Bell, ChevronDown, Pencil, Trash2 } from 'lucide-react'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { lastPreset } from './useMonitor'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Switch } from '@/components/ui/switch'
 import { Button } from '@/components/ui/button'
@@ -39,15 +41,18 @@ export function Settings({ unit, changeUnit, autoReconnect, changeAutoReconnect 
 }
 
 function CookForm({ session, unit, save }) {
-  const [cut, setCut] = useState(session.plan?.cut ?? (session.target == null ? 'Steak' : 'Custom target'))
-  const [choice, setChoice] = useState(session.plan?.choice ?? 'Medium')
+  const [initial] = useState(() => session.plan ?? (session.target == null ? lastPreset() : null))
+  const [cut, setCut] = useState(initial?.cut ?? 'Custom target')
+  const [choice, setChoice] = useState(initial?.choice)
   const [size, setSize] = useState(session.plan?.size ?? 1)
   const [manual, setManual] = useState(() => Boolean(session.plan && session.plan.size == null))
   const [minutes, setMinutes] = useState(() => manual ? session.plan.minutes : null)
+  const [adjustRest, setAdjustRest] = useState(manual)
   const preset = cuts[cut]
   const target = preset?.choices[choice]
   const suggested = preset && !manual
   const sizes = restSizes(preset, unit)
+  const rest = suggested ? preset.rest[size] : minutes ?? preset?.rest[size] ?? 5
   const format = c => `${convert(c, unit).toFixed(1)}°${unit}`
   return <form className="flex flex-col gap-5" onSubmit={event => {
     event.preventDefault()
@@ -56,7 +61,7 @@ function CookForm({ session, unit, save }) {
     save(target ?? (unit === 'F' ? (custom - 32) / 1.8 : custom), {
       cut: preset ? cut : null, choice: preset ? choice : null,
       size: suggested ? size : null,
-      minutes: suggested ? preset.rest[size] : fields.minutes.valueAsNumber,
+      minutes: Number(rest),
     })
   }}>
     <FieldGroup className="gap-4">
@@ -94,6 +99,13 @@ function CookForm({ session, unit, save }) {
         <Input id="target" name="target" type="number" min={convert(1, unit)} max={convert(100, unit)} step="0.1" required defaultValue={session.target == null ? '' : convert(session.target, unit).toFixed(1)}/>
         <FieldDescription>Exact alert only. Check the safe minimum for your food.</FieldDescription>
       </Field>}
+      <Collapsible open={adjustRest || !preset} onOpenChange={setAdjustRest}>
+        {preset && <CollapsibleTrigger render={<Button variant="outline" className="w-full justify-between" type="button"/>}>
+          Rest · {rest} min · {suggested ? sizes[size] : 'Custom'}
+          <ChevronDown data-icon="inline-end"/>
+        </CollapsibleTrigger>}
+        <CollapsibleContent keepMounted>
+        <FieldGroup className="gap-4 pt-3">
       {preset && <Field>
         <FieldLabel id="rest-label">Rest time</FieldLabel>
         <ToggleGroup aria-labelledby="rest-label" variant="outline" value={[manual ? 'manual' : 'suggested']} onValueChange={([v]) => v && setManual(v === 'manual')}>
@@ -109,13 +121,16 @@ function CookForm({ session, unit, save }) {
           </ToggleGroup>
         </> : <>
           <FieldLabel htmlFor="minutes">Rest (minutes)</FieldLabel>
-          <Input id="minutes" name="minutes" type="number" min={preset ? 3 : 1} max={120} required value={minutes ?? preset?.rest[size] ?? 5} onChange={event => {
+          <Input id="minutes" name="minutes" type="number" min={preset ? 3 : 1} max={120} required value={rest} onInvalid={() => setAdjustRest(true)} onChange={event => {
             setManual(true)
             setMinutes(event.target.value)
           }}/>
         </>}
         <FieldDescription>Start the timer when you take the food off the heat. <a href="https://www.foodsafety.gov/food-safety-charts/safe-minimum-internal-temperatures" target="_blank" rel="noreferrer" className="underline">Safe temperatures and rest times</a></FieldDescription>
       </Field>
+        </FieldGroup>
+        </CollapsibleContent>
+      </Collapsible>
     </FieldGroup>
     <DialogFooter>
       {session.target != null && <Button variant="ghost" type="button" onClick={() => save(null, null)}>Clear target</Button>}
@@ -127,11 +142,13 @@ function CookForm({ session, unit, save }) {
 export function TargetDialog({ session, unit, onSave }) {
   const [open, setOpen] = useState(false)
   return <Dialog open={open} onOpenChange={setOpen}>
-    <DialogTrigger render={<Button variant="outline"/>}><Bell data-icon="inline-start"/>{session.plan ? 'Edit cook' : 'Plan cook'}</DialogTrigger>
+    {session.target == null
+      ? <DialogTrigger render={<Button variant="outline"/>}><Bell data-icon="inline-start"/>Plan cook</DialogTrigger>
+      : <DialogTrigger render={<Button variant="link" size="sm"/>} title="Edit cook">Target {convert(session.target, unit).toFixed(1)}°{unit}</DialogTrigger>}
     <DialogContent className="max-h-[90dvh] overflow-y-auto">
       <DialogHeader>
         <DialogTitle>Plan cook</DialogTitle>
-        <DialogDescription>Keep this tab open and your device awake for pull and rest alerts.</DialogDescription>
+        <DialogDescription>Keep this tab visible for pull and rest alerts.</DialogDescription>
       </DialogHeader>
       <CookForm session={session} unit={unit} save={(target, plan) => {
         onSave(target, plan)

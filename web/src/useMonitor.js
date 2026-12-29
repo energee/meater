@@ -12,6 +12,12 @@ function savePreference(key, value) {
   catch { /* In-memory choices still work for this tab. */ }
 }
 
+export function lastPreset() {
+  const cut = preference('cut')
+  const choice = preference('doneness')
+  return cuts[cut]?.choices?.[choice] != null ? { cut, choice } : { cut: 'Steak', choice: 'Medium' }
+}
+
 function sound(context) {
   if (!context || context.state === 'closed') return
   const tone = context.createOscillator()
@@ -234,6 +240,10 @@ export function useMonitor(slot, dashboard) {
 
   function setTarget(target, plan) {
     if (target != null) enableSound()
+    if (plan?.cut) {
+      savePreference('cut', plan.cut)
+      savePreference('doneness', plan.choice)
+    }
     const changes = { target, plan, restUntil: null, peak: null, alerted: false }
     checkPull(changes, session.points)
     changeCook(changes)

@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Bluetooth, Battery, BellRing, CircleAlert, Smartphone } from 'lucide-react'
+import { Bluetooth, Battery, BellRing, ChevronDown, CircleAlert, Ellipsis, Maximize, Minimize, Plus, Smartphone } from 'lucide-react'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { useDisplay } from './useDisplay'
 import { Button } from '@/components/ui/button'
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader } from '@/components/ui/empty'
 import { Separator } from '@/components/ui/separator'
@@ -32,22 +35,29 @@ const duration = ms => {
 
 function Charge({ label, level }) {
   if (level == null) return null
-  return <span className="flex items-center gap-1 text-sm text-muted-foreground">
+  return <span className="flex items-center gap-1 text-xs text-muted-foreground" title={`${label} battery: ${level}%`}>
     <Battery aria-hidden="true">
       <rect x="4" y="8" width={12 * level / 100} height="8" rx="0.75"
         stroke="none" fill={level <= 20 ? 'var(--destructive)' : 'currentColor'}/>
     </Battery>
-    <span>{label}<span className="sr-only"> battery</span> {level}%</span>
+    <span className="sr-only">{label} battery {level}%</span>
+    {level <= 20 && <span aria-hidden="true">{level}%</span>}
   </span>
 }
 
-function RestCountdown({ until }) {
+function RestCountdown({ until, children }) {
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [])
-  return <>Resting · {duration(until - now + 999)} remaining</>
+    if (now >= until) return
+    const timer = setTimeout(() => setNow(Date.now()), Math.min(1000, until - now))
+    return () => clearTimeout(timer)
+  }, [now, until])
+  const remaining = duration(until - now + 999)
+  return <div className="text-center">
+    <p className="text-muted-foreground">{until > now ? 'Resting' : 'Rest complete'}</p>
+    <p role="timer" className="rest-clock font-medium tracking-tight tabular-nums">{remaining.replace(/^00:/, '')}</p>
+    <p>Probe {children}</p>
+  </div>
 }
 
 function CookStage({ monitor, stale }) {
@@ -66,7 +76,7 @@ function CookStage({ monitor, stale }) {
   }
   return <Alert>
     <BellRing/>
-    <AlertTitle>{!restUntil ? (belowMinimum ? 'Temperature alert' : 'Pull alert') : !rested ? <RestCountdown until={restUntil}/> :
+    <AlertTitle>{!restUntil ? (belowMinimum ? 'Temperature alert' : 'Pull alert') : !rested ? `Rest until ${clock(restUntil)}` :
       targetMet && !belowMinimum ? 'Rest complete · Check before serving' : 'Rest complete · Check temperature'}</AlertTitle>
     <AlertDescription className="flex flex-col items-start gap-3">
       {!restUntil ? <>
@@ -89,10 +99,16 @@ function CookStage({ monitor, stale }) {
   </Alert>
 }
 
-function Readings({ point, target, unit }) {
+function Readings({ monitor, editable }) {
+  const { session, unit, mode } = monitor
+  const { target, restUntil } = session
+  const point = session.points.at(-1)
   const progress = target == null ? 0 : Math.max(0, Math.min(1, point.internal / target))
   const arc = 'M4 70 A76 66 0 0 1 156 70'
   const temperature = value => <>{convert(value, unit).toFixed(1)}<span>°{unit}</span></>
+  if (restUntil && mode !== 'saved') return <RestCountdown until={restUntil}>
+    {temperature(point.internal)} · Ambient {temperature(point.ambient)}
+  </RestCountdown>
   return <dl className="grid grid-cols-2 gap-4 text-center">
     <div className="reading">
       {target != null && <svg viewBox="0 0 160 74" aria-hidden="true" fill="none" strokeWidth="5" strokeLinecap="round">
@@ -101,7 +117,8 @@ function Readings({ point, target, unit }) {
       </svg>}
       <dt>Probe</dt>
       <dd className="temperature text-chart-1">{temperature(point.internal)}</dd>
-      {target != null && <dd className="mt-1 text-sm text-muted-foreground">Target {convert(target, unit).toFixed(1)}°{unit}</dd>}
+      {editable ? <dd className="mt-1"><TargetDialog session={session} unit={unit} onSave={monitor.setTarget}/></dd>
+        : target != null && <dd className="mt-1 text-sm text-muted-foreground">Target {temperature(target)}</dd>}
     </div>
     <div className="reading">
       <dt>Ambient</dt>
@@ -110,33 +127,45 @@ function Readings({ point, target, unit }) {
   </dl>
 }
 
-function Timing({ session, live, stale }) {
-  const time = session.points.at(-1).time
-  const finished = !live && stale
-  const { points, target, plan } = session
-  const stats = [['Elapsed', duration(time - session.start)]]
-  if (finished) {
-    stats.push(['Started', clock(session.start)], ['Last reading', clock(time)])
-  } else {
-    const remaining = stale || plan ? null : estimate(points, target)
-    const wait = stale ? null : plan ? pullWait(points, target, plan) : pullEstimate(points, target)
-    const countdown = plan ? wait : remaining
-    stats.push([plan ? 'Until pull' : 'Remaining', countdown != null ? duration(countdown) : stale ? '—' : 'Calculating'])
-    if (plan || points.at(-1).sensors) {
-      stats.push(['Take out to rest', wait == null ? '—' : wait === 0 ? 'Now' : clock(time + wait)])
-    }
-    if (plan) stats.push(['Est. serve', wait == null ? '—' : clock(time + wait + plan.minutes * 60000)])
-    else stats.push(['Estimated finish', remaining == null ? '—' : clock(time + remaining)])
-  }
-  return <dl className={`grid gap-x-2 gap-y-4 border-t pt-4 ${stats.length === 4 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'}`}>
-      {stats.map(([key, value]) => <div key={key}>
-        <dt className="text-xs text-muted-foreground sm:text-sm">{key}</dt>
-        <dd className="mt-1 font-medium sm:text-2xl">{value}</dd>
-      </div>)}
-    </dl>
+function Disclosure({ label, children }) {
+  return <Collapsible className="text-center">
+    <CollapsibleTrigger render={<Button variant="ghost" size="sm"/>}>
+      {label}<ChevronDown data-icon="inline-end"/>
+    </CollapsibleTrigger>
+    <CollapsibleContent className="pt-3">{children}</CollapsibleContent>
+  </Collapsible>
 }
 
-function ProbePanel({ slot, dashboard, multiple }) {
+function Timing({ session, finished, stale, focus }) {
+  const { points, target, plan, start } = session
+  const { time, sensors } = points.at(-1)
+  const stats = [['Elapsed', duration(time - start)]]
+  let summary
+  if (finished) {
+    stats.push(['Started', clock(start)], ['Last reading', clock(time)])
+  } else if (!stale) {
+    const wait = plan ? pullWait(points, target, plan) : pullEstimate(points, target)
+    const remaining = plan ? wait : estimate(points, target)
+    const ready = remaining == null ? null : remaining + (plan?.minutes ?? 0) * 60000
+    summary = 'Estimating time…'
+    if (ready != null) summary = ready === 0 ? 'Target reached' : `Ready in ${Math.ceil(ready / 60000)} min · ${clock(time + ready)}`
+    stats.push([plan ? 'Until pull' : 'Remaining', remaining == null ? '—' : duration(remaining)])
+    if (plan || sensors) stats.push(['Take out to rest', wait == null ? '—' : wait === 0 ? 'Now' : clock(time + wait)])
+  }
+  return <div className="text-center">
+    {summary && <p className="ready-time text-xl font-medium tracking-tight">{summary}</p>}
+    {!focus && <Disclosure label="Timing details">
+      <dl className="flex flex-wrap justify-center gap-6">
+        {stats.map(([key, value]) => <div key={key}>
+          <dt className="text-sm text-muted-foreground">{key}</dt>
+          <dd className="mt-1 font-medium">{value}</dd>
+        </div>)}
+      </dl>
+    </Disclosure>}
+  </div>
+}
+
+function ProbePanel({ slot, dashboard, multiple, focus, addProbe }) {
   const monitor = useMonitor(slot, dashboard)
   const { session, mode, pending, waiting, caseStatus, device, error, storageError, unit } = monitor
   const [expired, setExpired] = useState(null)
@@ -155,13 +184,14 @@ function ProbePanel({ slot, dashboard, multiple }) {
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
         <div className="flex min-w-0 items-center gap-1">
           <h1 className="text-xl font-medium tracking-tight">{name}</h1>
-          {session && device && <ProbeName name={name} onSave={monitor.rename} slots={dashboard.slots} id={slot.id}/>}
+          {!focus && session && device && <ProbeName name={name} onSave={monitor.rename} slots={dashboard.slots} id={slot.id}/>}
+          {addProbe}
         </div>
         <span className="flex items-center gap-2 text-sm text-muted-foreground">
           {(pending || reconnecting) && !notice && <Spinner/>}
           {notice?.label ?? (pending ? 'Connecting…' : stale && !reconnecting ? 'Stale reading' : labels[mode])}
         </span>
-        <div className="flex flex-wrap items-center gap-3 empty:hidden">
+        <div className="flex items-center gap-2 empty:hidden">
           <Charge label="Probe" level={point?.battery}/>
           <Charge label="Case" level={caseStatus?.battery}/>
           {!stale && caseStatus?.bars > 0 && <svg width="22" height="16" viewBox="0 0 22 16" fill="currentColor" role="img"
@@ -173,8 +203,17 @@ function ProbePanel({ slot, dashboard, multiple }) {
           </svg>}
         </div>
         <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
-          {((live && !stale) || mode === 'demo') && !session.restUntil && <TargetDialog session={session} unit={unit} onSave={monitor.setTarget}/>}
-          {live ? <Button variant="outline" onClick={monitor.stop}><Smartphone data-icon="inline-start"/>Release to phone</Button> :
+          {live ? !focus && <DropdownMenu>
+            <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label={`Options for ${name}`}/>}>
+              <Ellipsis/>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-auto">
+              {point?.battery != null && <p className="px-2 py-1 text-xs text-muted-foreground">Probe battery · {point.battery}%</p>}
+              {caseStatus?.battery != null && <p className="px-2 py-1 text-xs text-muted-foreground">Case battery · {caseStatus.battery}%</p>}
+              {!stale && caseStatus?.bars > 0 && <p className="px-2 py-1 text-xs text-muted-foreground">Signal · {caseStatus.signal} dBm</p>}
+              <DropdownMenuItem onClick={monitor.stop}><Smartphone/>Release to phone</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu> :
             pending ? <Button variant="outline" onClick={session ? monitor.stop : monitor.reset}>Cancel</Button> :
             <>
               <Button variant="ghost" onClick={monitor.reset}>{device && session ? 'End cook' : 'Close'}</Button>
@@ -199,12 +238,12 @@ function ProbePanel({ slot, dashboard, multiple }) {
       </Alert> : stale && <Alert><CircleAlert/><AlertTitle>No new reading for over a minute. Check the probe and reconnect.</AlertTitle></Alert>)}
       {session && <>
         <CookStage monitor={monitor} stale={stale}/>
-        <Readings point={point} target={session.target} unit={unit}/>
-        {!multiple && <>
+        <Readings monitor={monitor} editable={!focus && ((live && !stale) || mode === 'demo')}/>
+        {session.target != null && !session.restUntil && !monitor.reached && <Timing session={session} finished={mode === 'ended' || mode === 'saved'} stale={stale} focus={focus}/>}
+        {!multiple && !focus && <>
           <Separator/>
           <HistoryChart points={session.points} target={session.target} unit={unit}/>
         </>}
-        {session.target != null && !session.restUntil && <Timing session={session} live={live} stale={stale || mode === 'ended' || mode === 'saved'}/>}
         {(!live || stale) && <p className="text-sm text-muted-foreground">
           {mode === 'demo' ? 'Simulated temperatures' : `Last reading ${new Date(point.time).toLocaleString()}`}
         </p>}
@@ -218,10 +257,16 @@ function App() {
   const multiple = slots.length > 1
   const hasProbes = slots.some(slot => slot.device)
   const sessions = slots.filter(slot => slot.session)
+  const cooking = slots.some(slot => slot.mode === 'live' || slot.mode === 'reconnecting')
+  const restUntil = sessions.reduce((end, slot) => slot.mode === 'saved' ? end : Math.max(end, slot.session.restUntil ?? 0), 0)
+  const { focus, toggle } = useDisplay(cooking, restUntil, sessions.length > 0)
+  const addProbe = available && hasProbes && !focus && <Button variant="ghost" size="sm" disabled={pending} onClick={() => connect(true)}>
+    {pending ? <Spinner data-icon="inline-start"/> : <Plus data-icon="inline-start"/>}Add probe
+  </Button>
   const connectControls = available && <>
-    <Button disabled={pending} onClick={() => connect(hasProbes)} size="lg">
+    <Button disabled={pending} onClick={() => connect()} size="lg">
       {pending ? <Spinner data-icon="inline-start"/> : <Bluetooth data-icon="inline-start"/>}
-      {hasProbes ? 'Add probe' : device ? `Reconnect ${device.name || 'probe'}` : 'Connect probe'}
+      {device ? `Reconnect ${device.name || 'probe'}` : 'Connect probe'}
     </Button>
     {!hasProbes && device && <Button variant="outline" disabled={pending} onClick={() => connect(true)}>Choose another probe</Button>}
   </>
@@ -229,29 +274,32 @@ function App() {
     <header className="shell">
       <nav className="flex h-16 items-center border-b" aria-label="Ember">
         <img src={logo} alt="MEATER" width="120" height="24" className="mr-auto h-auto min-w-0 max-w-[32vw]"/>
-        <CookHistory disabled={hasProbes || pending} onView={view} onRemove={id => {
-          if (slots[0]?.session?.id === id) remove(slots[0].id)
-        }}/>
-        <Settings unit={unit} changeUnit={dashboard.changeUnit} autoReconnect={dashboard.autoReconnect} changeAutoReconnect={dashboard.changeAutoReconnect}/>
+        {sessions.length > 0 && <Button variant="ghost" size="icon" onClick={toggle} title={focus ? 'Exit focus mode' : 'Focus mode'} aria-label={focus ? 'Exit focus mode' : 'Focus mode'}>
+          {focus ? <Minimize/> : <Maximize/>}
+        </Button>}
+        {!focus && <>
+          <CookHistory disabled={hasProbes || pending} onView={view} onRemove={id => {
+            if (slots[0]?.session?.id === id) remove(slots[0].id)
+          }}/>
+          <Settings unit={unit} changeUnit={dashboard.changeUnit} autoReconnect={dashboard.autoReconnect} changeAutoReconnect={dashboard.changeAutoReconnect}/>
+        </>}
       </nav>
     </header>
-    <main className="shell flex flex-col gap-5 py-6 sm:py-8">
+    <main className="shell flex flex-col gap-5 py-6 sm:py-8" data-focus={focus}>
       {error && <Alert variant="destructive"><CircleAlert/><AlertTitle>Could not open probe or cook</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
       {slots.length > 0 ? <>
-        {available && <div className="flex flex-wrap items-center justify-between gap-3">
-          {hasProbes && <span className="text-sm text-muted-foreground">{slots.length} {multiple ? 'probes' : 'probe'}</span>}
-          {connectControls}
-        </div>}
         <div className={multiple ? 'grid gap-6 md:grid-cols-2' : 'min-w-0'}>
-          {slots.map(slot => <ProbePanel key={slot.id} slot={slot} dashboard={dashboard} multiple={multiple}/>)}
+          {slots.map((slot, index) => <ProbePanel key={slot.id} slot={slot} dashboard={dashboard} multiple={multiple} focus={focus} addProbe={index === 0 && addProbe}/>)}
         </div>
-        {multiple && sessions.length > 0 && <CombinedHistory slots={sessions} unit={unit}/>}
+        {multiple && !focus && sessions.length > 0 && <CombinedHistory slots={sessions} unit={unit}/>}
       </> : <Empty className="mx-auto w-full max-w-2xl gap-8 px-0 py-12 md:px-0 md:py-20">
         <EmptyHeader>
           <h1 className="text-3xl font-medium tracking-tight">{available ? 'Connect your MEATER' : 'Web Bluetooth unavailable'}</h1>
           <EmptyDescription>{available ? 'Take the probe out of its charger and close the MEATER app on your phone.' : 'Open this page in Chrome or Edge on a Mac or Windows PC, or Chrome on Android. Safari and iOS don’t support Web Bluetooth.'}</EmptyDescription>
         </EmptyHeader>
-        {available && <dl className="grid w-full max-w-sm gap-4 text-left text-sm">
+        <EmptyContent className="gap-3">{connectControls}<Button variant="ghost" disabled={pending} onClick={() => view()}>View sample cook</Button></EmptyContent>
+        {available && <Disclosure label="Having trouble connecting?">
+        <dl className="grid w-full max-w-sm gap-4 text-left text-sm">
           <div>
             <dt className="font-medium">MEATER or MEATER+</dt>
             <dd className="text-muted-foreground">Choose MEATER or MEATER+ in the Bluetooth list.</dd>
@@ -260,16 +308,16 @@ function App() {
             <dt className="font-medium">MEATER Pro</dt>
             <dd className="text-muted-foreground">Keep the case near the probe. Choose MEATER+ or lowercase meater2 (the case), not uppercase MEATER2 (the probe).</dd>
           </div>
-        </dl>}
-        <EmptyContent className="gap-3">{connectControls}<Button variant="ghost" disabled={pending} onClick={() => view()}>View sample cook</Button></EmptyContent>
+        </dl>
+        </Disclosure>}
         <p className="text-sm text-muted-foreground">Readings stay in this browser. No account needed.</p>
       </Empty>}
     </main>
-    <footer className="shell mt-auto py-6 text-center text-sm text-muted-foreground">
+    {!slots.length && <footer className="shell mt-auto py-6 text-center text-sm text-muted-foreground">
       <a href="https://github.com/energee/meater" target="_blank" rel="noopener noreferrer" className="underline underline-offset-4 hover:text-foreground">
         the official unofficial meater dashboard
       </a>
-    </footer>
+    </footer>}
   </>
 }
 
