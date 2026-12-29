@@ -8,7 +8,10 @@ import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { convert } from './HistoryChart'
-import { cuts, savedCooks, removeCook } from './cooks'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { cuts, restSizes, savedCooks, removeCook } from './cooks'
+
+const cutGroups = Object.groupBy(Object.keys(cuts), name => cuts[name].group)
 
 export function Settings({ unit, changeUnit, autoReconnect, changeAutoReconnect }) {
   return <Dialog>
@@ -36,29 +39,43 @@ export function Settings({ unit, changeUnit, autoReconnect, changeAutoReconnect 
 }
 
 function CookForm({ session, unit, save }) {
-  const [cut, setCut] = useState(session.plan?.cut ?? (session.target == null ? 'Steak' : 'Custom'))
+  const [cut, setCut] = useState(session.plan?.cut ?? (session.target == null ? 'Steak' : 'Custom target'))
   const [choice, setChoice] = useState(session.plan?.choice ?? 'Medium')
+  const [size, setSize] = useState(session.plan?.size ?? 1)
+  const [manual, setManual] = useState(() => Boolean(session.plan && session.plan.size == null))
+  const [minutes, setMinutes] = useState(() => manual ? session.plan.minutes : null)
   const preset = cuts[cut]
   const target = preset?.choices[choice]
+  const suggested = preset && !manual
+  const sizes = restSizes(preset, unit)
   const format = c => `${convert(c, unit).toFixed(1)}°${unit}`
   return <form className="flex flex-col gap-5" onSubmit={event => {
     event.preventDefault()
     const fields = event.currentTarget.elements
     const custom = fields.target?.valueAsNumber
     save(target ?? (unit === 'F' ? (custom - 32) / 1.8 : custom), {
-      cut: preset ? cut : null, choice: preset ? choice : null, minutes: fields.minutes.valueAsNumber,
+      cut: preset ? cut : null, choice: preset ? choice : null,
+      size: suggested ? size : null,
+      minutes: suggested ? preset.rest[size] : fields.minutes.valueAsNumber,
     })
   }}>
     <FieldGroup className="gap-4">
       <Field>
-        <FieldLabel id="cut-label">Cut</FieldLabel>
-        <ToggleGroup aria-labelledby="cut-label" className="flex-wrap" variant="outline" value={[cut]} onValueChange={([next]) => {
-          if (!next) return
+        <FieldLabel htmlFor="cut">Cut</FieldLabel>
+        <Select value={cut} onValueChange={next => {
           setCut(next)
           if (cuts[next]) setChoice(Object.keys(cuts[next].choices)[0])
+          if (restSizes(cuts[next], unit) !== sizes) setSize(1)
         }}>
-          {[...Object.keys(cuts), 'Custom'].map(name => <ToggleGroupItem key={name} value={name}>{name}</ToggleGroupItem>)}
-        </ToggleGroup>
+          <SelectTrigger id="cut" className="w-full"><SelectValue/></SelectTrigger>
+          <SelectContent>
+            <SelectGroup><SelectItem value="Custom target">Custom target</SelectItem></SelectGroup>
+            {Object.entries(cutGroups).map(([group, names]) => <SelectGroup key={group}>
+              <SelectLabel>{group}</SelectLabel>
+              {names.map(name => <SelectItem key={name} value={name}>{name}</SelectItem>)}
+            </SelectGroup>)}
+          </SelectContent>
+        </Select>
       </Field>
       {preset ? <Field>
         <FieldLabel id="doneness-label">Doneness · {format(target)}</FieldLabel>
@@ -66,17 +83,34 @@ function CookForm({ session, unit, save }) {
           <ToggleGroup aria-labelledby="doneness-label" className="flex-wrap" variant="outline" value={[choice]} onValueChange={([v]) => v && setChoice(v)}>
             {Object.keys(preset.choices).map(name => <ToggleGroupItem key={name} value={name}>{name}</ToggleGroupItem>)}
           </ToggleGroup> : <span>{choice}</span>}
-        <FieldDescription>{target > preset.minimum && session.points.at(-1).sensors
+        <FieldDescription>{!preset.exact && target > preset.minimum && session.points.at(-1).sensors
           ? `Allowing for carryover, the pull alert may sound from ${format(preset.minimum)}.`
-          : `Pull alert at ${format(target)}.`} Verify the thickest part before removing from heat.</FieldDescription>
+          : `Alert at ${format(target)}.`} {preset.exact ? 'Check for tenderness before pulling.' : 'Verify the thickest part before removing from heat.'}</FieldDescription>
       </Field> : <Field>
         <FieldLabel htmlFor="target">Probe target (°{unit})</FieldLabel>
         <Input id="target" name="target" type="number" min={convert(1, unit)} max={convert(100, unit)} step="0.1" required defaultValue={session.target == null ? '' : convert(session.target, unit).toFixed(1)}/>
         <FieldDescription>Exact alert only. Check the safe minimum for your food.</FieldDescription>
       </Field>}
+      {preset && <Field>
+        <FieldLabel id="rest-label">Rest time</FieldLabel>
+        <ToggleGroup aria-labelledby="rest-label" variant="outline" value={[manual ? 'manual' : 'suggested']} onValueChange={([v]) => v && setManual(v === 'manual')}>
+          <ToggleGroupItem value="suggested">Suggested · {preset.rest[size]} min</ToggleGroupItem>
+          <ToggleGroupItem value="manual">Custom time</ToggleGroupItem>
+        </ToggleGroup>
+      </Field>}
       <Field>
-        <FieldLabel htmlFor="minutes">Rest (minutes)</FieldLabel>
-        <Input id="minutes" name="minutes" type="number" min={preset ? 3 : 1} max={120} required defaultValue={session.plan?.minutes ?? 5}/>
+        {suggested ? <>
+          <FieldLabel id="size-label">{preset.byWeight ? 'Weight' : 'Cut thickness'}</FieldLabel>
+          <ToggleGroup aria-labelledby="size-label" className="flex-wrap" variant="outline" value={[String(size)]} onValueChange={([v]) => v && setSize(Number(v))}>
+            {sizes.map((label, index) => <ToggleGroupItem key={label} value={String(index)}>{label}</ToggleGroupItem>)}
+          </ToggleGroup>
+        </> : <>
+          <FieldLabel htmlFor="minutes">Rest (minutes)</FieldLabel>
+          <Input id="minutes" name="minutes" type="number" min={preset ? 3 : 1} max={120} required value={minutes ?? preset?.rest[size] ?? 5} onChange={event => {
+            setManual(true)
+            setMinutes(event.target.value)
+          }}/>
+        </>}
         <FieldDescription>Start the timer when you take the food off the heat. <a href="https://www.foodsafety.gov/food-safety-charts/safe-minimum-internal-temperatures" target="_blank" rel="noreferrer" className="underline">Safe temperatures and rest times</a></FieldDescription>
       </Field>
     </FieldGroup>

@@ -7,7 +7,7 @@ import { Separator } from '@/components/ui/separator'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Spinner } from '@/components/ui/spinner'
 import { useMonitor } from './useMonitor'
-import { estimate, pullEstimate, pullWait } from './cooks'
+import { cuts, estimate, pullEstimate, pullWait } from './cooks'
 import { HistoryChart, convert } from './HistoryChart'
 import { TargetDialog, CookHistory, Settings } from './Dialogs'
 import logo from './meater.svg'
@@ -69,7 +69,7 @@ function CookStage({ monitor, stale }) {
     <AlertDescription className="flex flex-col items-start gap-3">
       {!restUntil ? <>
         {session.points.at(-1).internal < target ? 'Carryover may finish the cook during rest. ' : 'Target reached. '}
-        Verify the internal temperature, then take the food off the heat.
+        {cuts[plan.cut]?.exact ? 'Check tenderness. If the probe slides in easily, take the meat off the heat.' : 'Verify the internal temperature, then take the food off the heat.'}
         <Button onClick={startRest}>Start {plan.minutes} min rest</Button>
       </> : <>
         {label} · Peak since pull {convert(peak, unit).toFixed(1)}°{unit}

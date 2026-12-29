@@ -76,20 +76,45 @@ export function pullEstimate(points, target) {
   return estimate(points, target, point => inside.reduce((sum, i) => sum + point.sensors[i], 0) / inside.length)
 }
 
-// Whole cuts only. Minimums and rest times: FoodSafety.gov safe temperature chart.
+// Rest suggestions are culinary estimates by size, separate from FoodSafety.gov minimums.
 const wholeCut = { minimum: 63, choices: { Medium: 63, 'Medium well': 68, 'Well done': 72 } }
+const poultry = { group: 'Poultry', minimum: 74, choices: { 'Fully cooked': 74 } }
+const barbecue = { minimum: 63, choices: { 'Check tenderness': 93 }, byWeight: true, exact: true }
 export const cuts = {
-  Steak: wholeCut,
-  'Beef roast': wholeCut,
-  'Pork chop': wholeCut,
-  'Chicken breast': { minimum: 74, choices: { 'Fully cooked': 74 } },
+  Steak: { ...wholeCut, group: 'Beef', rest: [3, 5, 10] },
+  'Beef roast': { ...wholeCut, group: 'Beef', rest: [10, 20, 30], byWeight: true },
+  Brisket: { ...barbecue, group: 'Beef', rest: [20, 30, 60] },
+  'Beef burger': { group: 'Beef', minimum: 71.2, choices: { 'Fully cooked': 71.2 }, rest: [3, 4, 5] },
+  'Pork chop': { ...wholeCut, group: 'Pork', rest: [3, 5, 8] },
+  'Pork loin': { ...wholeCut, group: 'Pork', rest: [10, 15, 20], byWeight: true },
+  'Pork tenderloin': { ...wholeCut, group: 'Pork', rest: [5, 8, 10] },
+  'Pork shoulder': { ...barbecue, group: 'Pork', rest: [15, 30, 45] },
+  'Chicken breast': { ...poultry, rest: [3, 5, 8] },
+  'Chicken thigh': { ...poultry, rest: [3, 5, 8], choices: { 'Fully cooked': 74, Tender: 80 } },
+  'Whole chicken': { ...poultry, rest: [10, 15, 20], byWeight: true },
+  'Turkey breast': { ...poultry, rest: [10, 15, 20], byWeight: true },
+  'Whole turkey': { ...poultry, rest: [20, 25, 30], byWeight: true, largeBird: true },
+  'Lamb chop': { ...wholeCut, group: 'Lamb', rest: [3, 5, 8] },
+  'Leg of lamb': { ...wholeCut, group: 'Lamb', rest: [10, 15, 25], byWeight: true },
+  Salmon: { group: 'Fish', minimum: 63, choices: { 'Fully cooked': 63 }, rest: [3, 4, 5] },
+}
+
+const sizeLabels = {
+  thickness: { F: ['Under 1 in', '1–1½ in', 'Over 1½ in'], C: ['Under 2.5 cm', '2.5–4 cm', 'Over 4 cm'] },
+  weight: { F: ['Under 3 lb', '3–6 lb', 'Over 6 lb'], C: ['Under 1.4 kg', '1.4–2.7 kg', 'Over 2.7 kg'] },
+  turkey: { F: ['Under 12 lb', '12–18 lb', 'Over 18 lb'], C: ['Under 5.4 kg', '5.4–8 kg', 'Over 8 kg'] },
+}
+
+export function restSizes(preset, unit) {
+  if (preset?.largeBird) return sizeLabels.turkey[unit]
+  return preset?.byWeight ? sizeLabels.weight[unit] : sizeLabels.thickness[unit]
 }
 
 export function pullWait(points, target, plan) {
   const direct = estimate(points, target)
   if (!plan?.cut || direct === 0) return direct
-  const minimum = cuts[plan.cut].minimum
-  if (target <= minimum) return direct
+  const { minimum, exact } = cuts[plan.cut]
+  if (exact || target <= minimum) return direct
   const floor = estimate(points, minimum)
   const carryover = pullEstimate(points, target)
   return floor == null || carryover == null ? direct : Math.max(floor, carryover)

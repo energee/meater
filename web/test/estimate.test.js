@@ -34,6 +34,13 @@ test('custom targets and single-sensor probes wait for the coldest reading', () 
   assert.equal(pullWait(single, 65, { cut: 'Steak' }), 0)
 })
 
+test('brisket and pork shoulder use the coldest reading for tenderness checks', () => {
+  const points = cook([90, 94, 95, 96, 97], 120)
+  for (const cut of ['Brisket', 'Pork shoulder']) {
+    assert.equal(minutes(pullWait(points, 93, { cut })), 3)
+  }
+})
+
 test('a sensor outside the meat does not bring take-out forward', () => {
   assert.equal(minutes(pullEstimate(cook([50, 51, 52, 53, 115], 120), 60)), 9) // Average 51.5.
 })
