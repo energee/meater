@@ -37,3 +37,7 @@ npm run dev
 Open the local `/meater/` URL printed by Vite.
 
 This is an independent project, not affiliated with MEATER.
+
+## License
+
+[MIT License](LICENSE) © 2026 Ted Slesinski.
