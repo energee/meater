@@ -231,7 +231,7 @@ function App() {
     </main>
     <footer className="shell mt-auto py-6 text-center text-sm text-muted-foreground">
       <a href="https://github.com/energee/meater" target="_blank" rel="noopener noreferrer" className="underline underline-offset-4 hover:text-foreground">
-        the official unoffical meater dashbaord
+        the official unofficial meater dashboard
       </a>
     </footer>
   </>
