@@ -4,6 +4,8 @@
 
 Choose **View sample cook** to try the charts, doneness presets, and rest timer without a probe.
 
+![Sample ribeye cook showing probe and ambient temperatures, temperature history, and estimated finish time](docs/dashboard.png)
+
 ## Connect a probe
 
 1. Open the dashboard in Chrome or Edge on macOS or Windows, or Chrome on Android. Safari and iOS don’t support Web Bluetooth.
