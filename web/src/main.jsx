@@ -10,6 +10,7 @@ import { useMonitor } from './useMonitor'
 import { estimate, pullEstimate, pullWait } from './cooks'
 import { HistoryChart, convert } from './HistoryChart'
 import { TargetDialog, CookHistory, Settings } from './Dialogs'
+import logo from './meater.svg'
 import './index.css'
 
 const labels = { live: 'Connected', reconnecting: 'Reconnecting…', demo: 'Sample cook', saved: 'Saved cook', ended: 'Disconnected' }
@@ -156,7 +157,7 @@ function App() {
   return <>
     <header className="shell">
       <nav className="flex h-16 items-center border-b" aria-label="Ember">
-        <span className="mr-auto text-xl font-semibold tracking-tight">Ember</span>
+        <img src={logo} alt="MEATER" width="120" height="24" className="mr-auto h-auto min-w-0 max-w-[32vw]"/>
         <CookHistory disabled={live || pending} onView={monitor.view} onRemove={id => { if (session?.id === id) monitor.reset() }}/>
         <Settings unit={unit} changeUnit={monitor.changeUnit} autoReconnect={monitor.autoReconnect} changeAutoReconnect={monitor.changeAutoReconnect}/>
       </nav>
