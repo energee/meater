@@ -30,6 +30,35 @@ Choose **Add probe** and pair each additional device separately. Use the pencil 
 
 In **Temperature history**, select the probes to compare and switch between **Probe** and **Ambient**. Each cook is saved separately in this browser.
 
+## Follow live temperatures with AI
+
+The optional local MCP server lets an AI client read the dashboard without making a second Bluetooth connection. Use Node.js 24 on the same computer as Chrome. From this repository:
+
+```sh
+npm ci --prefix mcp
+```
+
+Add this entry to your MCP client's configuration, replacing the path with the absolute path on your computer:
+
+```json
+{
+  "mcpServers": {
+    "meater": {
+      "command": "node",
+      "args": ["/absolute/path/to/meater/mcp/server.js"]
+    }
+  }
+}
+```
+
+1. Start the MCP client. Run only one MEATER server at a time.
+2. Connect your probe in the dashboard. Open **Settings → Share with AI (MCP)** and allow local network access if Chrome asks. Look for **MCP on**.
+3. Ask “What are the probe and ambient temperatures?” or “Watch the roast until it reaches 135°F.”
+
+`get_temperatures` returns the latest readings and targets in °F or °C. `wait_for_temperature` waits up to 45 seconds for the next reading or a threshold. Your client must repeat the call for longer monitoring. Keep the dashboard open and use its cook alerts, not the AI, for time-sensitive notifications.
+
+Sharing is off by default. The local server accepts one tab from `https://energ.ee` or a local dashboard on port 5173 or 4173. It listens only on `127.0.0.1:38473`, keeps the latest snapshot in memory and discards it when sharing stops. No saved or sample cooks are shared. Your AI client may send probe names, readings and targets to its provider. Switch sharing off or close the tab to stop.
+
 ## Run locally
 
 With Node.js 24 and npm installed, run from the repository root:

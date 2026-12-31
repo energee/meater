@@ -4,6 +4,7 @@ import { Bluetooth, Battery, BellRing, ChevronDown, CircleAlert, Ellipsis, Maxim
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useDisplay } from './useDisplay'
+import { useSharing } from './useSharing'
 import { Button } from '@/components/ui/button'
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader } from '@/components/ui/empty'
 import { Separator } from '@/components/ui/separator'
@@ -263,6 +264,7 @@ function ProbePanel({ slot, dashboard, multiple, focus, addProbe }) {
 function App() {
   const dashboard = useDashboard()
   const { slots, pending, device, error, unit, connect, view, remove } = dashboard
+  const sharing = useSharing(slots)
   const multiple = slots.length > 1
   const hasProbes = slots.some(slot => slot.device)
   const sessions = slots.filter(slot => slot.session)
@@ -292,7 +294,7 @@ function App() {
           <CookHistory disabled={hasProbes || pending} onView={view} onRemove={id => {
             if (slots[0]?.session?.id === id) remove(slots[0].id)
           }}/>
-          <Settings unit={unit} changeUnit={dashboard.changeUnit} autoReconnect={dashboard.autoReconnect} changeAutoReconnect={dashboard.changeAutoReconnect}/>
+          <Settings unit={unit} changeUnit={dashboard.changeUnit} autoReconnect={dashboard.autoReconnect} changeAutoReconnect={dashboard.changeAutoReconnect} sharing={sharing}/>
         </>}
       </nav>
     </header>

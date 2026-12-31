@@ -6,7 +6,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Switch } from '@/components/ui/switch'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
-import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { convert } from './history'
@@ -15,9 +15,13 @@ import { cuts, restSizes, savedCooks, removeCook } from './cooks'
 
 const cutGroups = Object.groupBy(Object.keys(cuts), name => cuts[name].group)
 
-export function Settings({ unit, changeUnit, autoReconnect, changeAutoReconnect }) {
+export function Settings({ unit, changeUnit, autoReconnect, changeAutoReconnect, sharing }) {
+  let message = 'Send probe names, live temperatures and targets to the local MCP server for this tab only.'
+  if (sharing.failed) message = 'Couldn’t connect. Start the local MEATER MCP server, allow local network access and try again.'
+  else if (sharing.connected) message = 'Sharing with the local MCP server until you switch this off or leave the page.'
+  else if (sharing.enabled) message = 'Connecting to the local MCP server…'
   return <Dialog>
-    <DialogTrigger render={<Button variant="ghost"/>}>Settings</DialogTrigger>
+    <DialogTrigger render={<Button variant="ghost"/>}>Settings{sharing.connected && ' · MCP on'}</DialogTrigger>
     <DialogContent>
       <DialogHeader>
         <DialogTitle>Settings</DialogTitle>
@@ -34,6 +38,13 @@ export function Settings({ unit, changeUnit, autoReconnect, changeAutoReconnect 
         <Field orientation="horizontal">
           <Switch id="auto-reconnect" checked={autoReconnect} onCheckedChange={changeAutoReconnect}/>
           <FieldLabel htmlFor="auto-reconnect">Auto-reconnect</FieldLabel>
+        </Field>
+        <Field orientation="horizontal">
+          <Switch id="share-mcp" checked={sharing.enabled} onCheckedChange={sharing.toggle} aria-describedby="share-status"/>
+          <FieldContent>
+            <FieldLabel htmlFor="share-mcp">Share with AI (MCP)</FieldLabel>
+            <FieldDescription id="share-status" role="status">{message}</FieldDescription>
+          </FieldContent>
         </Field>
       </FieldGroup>
     </DialogContent>

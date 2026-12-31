@@ -110,7 +110,7 @@ export function useDashboard() {
 }
 
 export function useMonitor(slot, dashboard) {
-  const { device, session, mode } = slot
+  const { device, session, mode, caseStatus } = slot
   const { unit, autoReconnect } = dashboard
   const updateSlot = patch => dashboard.updateSlot(slot.id, patch)
   const [pending, setPending] = useState(Boolean(device))
@@ -118,8 +118,6 @@ export function useMonitor(slot, dashboard) {
   const [storageError, setStorageError] = useState(false)
   const [reached, setReached] = useState(false)
   const [waiting, setWaiting] = useState('')
-  // Stays set through a dropped link: the case goes silent until the probe is lifted out.
-  const [caseStatus, setCaseStatus] = useState(null)
   const retryEnabled = useRef(autoReconnect)
   const active = useRef(null)
   const connection = useRef(null)
@@ -131,8 +129,7 @@ export function useMonitor(slot, dashboard) {
     connection.current = null
     setPending(false)
     setWaiting('')
-    setCaseStatus(null)
-    updateSlot({ mode: 'ended' })
+    updateSlot({ mode: 'ended', caseStatus: null })
   }
 
   useEffect(() => {
@@ -207,7 +204,8 @@ export function useMonitor(slot, dashboard) {
         }
         update(active.current, reading)
       },
-      onCase: setCaseStatus,
+      // Keep the last case status through a drop: docking can silence the radio.
+      onCase: caseStatus => updateSlot({ caseStatus }),
       onRetry(problem) {
         if (!retryEnabled.current) return false
         if (started) updateSlot({ mode: 'reconnecting' })
