@@ -68,12 +68,13 @@ function setup(t) {
   const readings = []
   const packets = []
   const errors = []
+  const retries = []
   const links = []
   const charges = []
   const bars = []
   const signals = []
   return {
-    controller, drop, readings, errors, packets, links, charges, bars, signals, state,
+    controller, drop, readings, errors, retries, packets, links, charges, bars, signals, state,
     probe(value) { probeState = value },
     signal(value) { signal = value },
     chargeCase(...values) { caseBytes = values.length ? values : null },
@@ -82,7 +83,7 @@ function setup(t) {
       await connectProbe(selected, {
         onReading(p) { packets.push(p); readings.push(p.internal) },
         onCase(status) { links.push(status.probe); charges.push(status.battery); bars.push(status.bars); signals.push(status.signal) },
-        onRetry: () => retry,
+        onRetry(error) { retries.push(error?.message); return retry },
         onError: e => errors.push(e.message),
         signal: controller.signal,
       })
@@ -151,6 +152,7 @@ test('waits for a busy remembered probe and does not open the picker', async t =
   const link = setup(t)
   await link.advance(0, 'missing')
   await link.connect({ saved: 'probe-id' })
+  assert.match(link.retries[0], /MEATER\+.*Out of range/)
   await link.advance(1000, 'ready')
   assert.deepEqual(link.readings, [42])
   assert.deepEqual(link.stats(), { attempts: 2, picks: 0, connected: true })

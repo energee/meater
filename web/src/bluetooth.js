@@ -94,7 +94,7 @@ export async function connectProbe(device, {signal, onReading, onCase, onRetry, 
   function retry(error) {
     if (signal.aborted) return;
     // A busy or out-of-range probe can recover; permissions and protocol errors cannot.
-    if ((error && error.cause?.name !== 'NetworkError') || !onRetry()) {
+    if ((error && error.cause?.name !== 'NetworkError') || !onRetry(error)) {
       onError(error ?? new Error('Probe disconnected. Auto-reconnect is off.'));
       return;
     }

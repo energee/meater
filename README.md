@@ -14,6 +14,8 @@ Choose **View sample cook** to try the charts, doneness presets, and rest timer 
    - **MEATER or MEATER+:** Choose `MEATER` or `MEATER+`.
    - **MEATER Pro:** Keep the case nearby. Choose `MEATER+` or lowercase `meater2` (the case), not `MEATER2` (the probe).
 
+If **Waiting for probe** persists, click **Choose another probe** and select the nearby device, even if it has the same name. Ember remembers it after the first reading.
+
 Use **Plan cook** to set an alert. Expand **Rest** to change the size or enter a custom time. The next cook remembers your last cut and doneness. Click the target beneath the probe temperature to edit it.
 
 **Timing details** shows elapsed time and when to take the food off the heat. **Focus mode** enlarges the readings and hides the chart. Keep the tab visible for alerts. The dashboard asks supported browsers to keep the screen awake during a cook.

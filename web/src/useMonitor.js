@@ -62,24 +62,30 @@ export function useDashboard() {
     setError('')
   }
 
-  async function connect(chooseAnother = false) {
+  async function connect(chooseAnother = false, replaceId) {
     setPending(true)
     setError('')
     try {
       const selected = !chooseAnother && device ? device : await requestProbe()
-      const existing = slots.find(slot => slot.device?.id === selected.id)
+      const existing = slots.find(slot => slot.id !== replaceId && slot.device?.id === selected.id)
       if (existing) {
         setError(`${existing.session?.name || existing.name} is already on the dashboard. Choose another probe.`)
         return
       }
       const number = nextNumber.current++
       const savedName = preference(`name:${selected.id}`)
-      const name = savedName && !slots.some(item => (item.session?.name || item.name) === savedName)
+      const name = savedName && !slots.some(item => item.id !== replaceId && (item.session?.name || item.name) === savedName)
         ? savedName : `${selected.name || 'MEATER'} · ${number}`
       const slot = { id: crypto.randomUUID(), device: selected, name, number, mode: 'connecting' }
       setDevice(selected)
-      setSlots(current => [...current.filter(item => item.device), slot])
+      setSlots(current => {
+        // The original probe can recover while the Bluetooth picker is open.
+        const remaining = current.filter(item => item.device && (item.id !== replaceId || item.session))
+        if (remaining.some(item => item.device.id === selected.id)) return current
+        return [...remaining, slot]
+      })
     } catch (problem) {
+      if (replaceId && problem.name === 'NotFoundError') return
       setError(problem.name === 'NotFoundError'
         ? 'No probe selected. Open this page directly in Chrome or Edge, wake the probe and disconnect other apps.'
         : problem.message)
@@ -114,7 +120,7 @@ export function useMonitor(slot, dashboard) {
   const [error, setError] = useState('')
   const [storageError, setStorageError] = useState(false)
   const [reached, setReached] = useState(false)
-  const [waiting, setWaiting] = useState(false)
+  const [waiting, setWaiting] = useState('')
   // Stays set through a dropped link: the case goes silent until the probe is lifted out.
   const [caseStatus, setCaseStatus] = useState(null)
   const retryEnabled = useRef(autoReconnect)
@@ -127,7 +133,7 @@ export function useMonitor(slot, dashboard) {
     connection.current.abort()
     connection.current = null
     setPending(false)
-    setWaiting(false)
+    setWaiting('')
     setCaseStatus(null)
     updateSlot({ mode: 'ended' })
   }
@@ -200,15 +206,15 @@ export function useMonitor(slot, dashboard) {
             active.current = { meta, points: [] }
           }
           setPending(false)
-          setWaiting(false)
+          setWaiting('')
         }
         update(active.current, reading)
       },
       onCase: setCaseStatus,
-      onRetry() {
+      onRetry(problem) {
         if (!retryEnabled.current) return false
         if (started) updateSlot({ mode: 'reconnecting' })
-        else setWaiting(true)
+        else setWaiting(problem?.message || 'The probe disconnected before sending a reading.')
         return true
       },
       onError(problem) {

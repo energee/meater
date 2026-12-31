@@ -17,7 +17,7 @@ import { TargetDialog, CookHistory, Settings, ProbeName } from './Dialogs'
 import logo from './meater.svg'
 import './index.css'
 
-const labels = { live: 'Connected', reconnecting: 'Reconnecting…', demo: 'Sample cook', saved: 'Saved cook', ended: 'Disconnected' }
+const labels = { connecting: 'Connecting…', live: 'Connected', reconnecting: 'Reconnecting…', demo: 'Sample cook', saved: 'Saved cook', ended: 'Disconnected' }
 // Why the case has no live readings, by its link to the probe.
 const notices = {
   docked: { label: 'Docked', title: 'Probe is in its case', text: 'Readings and alerts resume when you take the probe out.' },
@@ -174,6 +174,10 @@ function ProbePanel({ slot, dashboard, multiple, focus, addProbe }) {
   const point = session?.points.at(-1)
   const notice = notices[pending && caseStatus?.probe === 'lost' ? 'searching' : caseStatus?.probe]
   const stale = Boolean(notice) || reconnecting || pending || (live && expired === point.time)
+  let status = labels[mode]
+  if (notice) status = notice.label
+  else if (waiting) status = 'Retrying…'
+  else if (stale && mode === 'live') status = 'Stale reading'
   useEffect(() => {
     if (!live) return
     const timer = setTimeout(() => setExpired(point.time), 60000)
@@ -189,7 +193,7 @@ function ProbePanel({ slot, dashboard, multiple, focus, addProbe }) {
         </div>
         <span className="flex items-center gap-2 text-sm text-muted-foreground">
           {(pending || reconnecting) && !notice && <Spinner/>}
-          {notice?.label ?? (pending ? 'Connecting…' : stale && !reconnecting ? 'Stale reading' : labels[mode])}
+          {status}
         </span>
         <div className="flex items-center gap-2 empty:hidden">
           <Charge label="Probe" level={point?.battery}/>
@@ -226,7 +230,12 @@ function ProbePanel({ slot, dashboard, multiple, focus, addProbe }) {
         <AlertDescription>Move the case closer to the probe, or you may lose readings and alerts.</AlertDescription>
       </Alert>}
       {waiting && !notice && <Alert><Bluetooth/><AlertTitle>Waiting for probe</AlertTitle>
-        <AlertDescription>Close the MEATER app on your phone and keep the probe nearby. Ember will retry automatically.</AlertDescription>
+        <AlertDescription className="flex flex-col items-start gap-3">
+          <p>{waiting} Ember will retry automatically.</p>
+          {!session && <Button variant="outline" disabled={dashboard.pending} onClick={() => dashboard.connect(true, slot.id)}>
+            Choose another probe
+          </Button>}
+        </AlertDescription>
       </Alert>}
       {mode === 'ended' && session && !pending && !error && <Alert><Smartphone/><AlertTitle>Probe released</AlertTitle>
         <AlertDescription>Open MEATER on your phone. Ember won’t reconnect until you ask. Reconnect here to resume this cook.</AlertDescription>
