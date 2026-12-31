@@ -22,10 +22,18 @@ function setup(t) {
   const battery = { async readValue() { return probeState === 8 ? bytes(0, 0, 0, 0, 0) : bytes(99, 188, 9, 0, 0) } }
   device.name = 'MEATER+'
   device.id = 'probe-id'
+  const scans = []
+  device.watchAdvertisements = async ({ signal }) => {
+    scans.push(signal)
+    if (outcome === 'blocked-scan') throw new DOMException('Scanning blocked', 'NotAllowedError')
+  }
   device.gatt = {
     async connect() {
       attempts++
       if (outcome === 'missing') throw new DOMException('Out of range', 'NetworkError')
+      if (outcome === 'undiscovered' || outcome === 'blocked-scan') {
+        throw new DOMException('Bluetooth Device is no longer in range.', 'NetworkError')
+      }
       if (outcome === 'denied') throw new DOMException('Permission revoked', 'SecurityError')
       if (outcome === 'timeout') return new Promise(() => {})
       this.connected = true
@@ -74,7 +82,12 @@ function setup(t) {
   const bars = []
   const signals = []
   return {
-    controller, drop, readings, errors, retries, packets, links, charges, bars, signals, state,
+    controller, drop, readings, errors, retries, packets, links, charges, bars, signals, state, scans,
+    advertise() {
+      outcome = 'ready'
+      device.dispatchEvent(new Event('advertisementreceived'))
+    },
+    disableScan() { delete device.watchAdvertisements },
     probe(value) { probeState = value },
     signal(value) { signal = value },
     chargeCase(...values) { caseBytes = values.length ? values : null },
@@ -159,6 +172,65 @@ test('waits for a busy remembered probe and does not open the picker', async t =
   assert.equal(await rememberedProbe('revoked'), null)
   delete navigator.bluetooth.getDevices
   assert.equal(await rememberedProbe('probe-id'), null)
+})
+
+test('a nearby saved probe missing from Chrome’s cache connects on its first advertisement', async t => {
+  const link = setup(t)
+  await link.advance(0, 'undiscovered')
+  const connecting = link.connect({ saved: 'probe-id', retry: false })
+  await setImmediate()
+  assert.equal(link.stats().attempts, 1)
+  link.advertise()
+  await connecting
+  assert.deepEqual(link.readings, [42])
+  assert.equal(link.scans[0].aborted, true)
+  assert.deepEqual(link.stats(), { attempts: 2, picks: 0, connected: true })
+})
+
+test('a scan that refreshes the cache without an event still recovers', async t => {
+  const link = setup(t)
+  await link.advance(0, 'undiscovered')
+  const connecting = link.connect({ saved: 'probe-id' })
+  await setImmediate()
+  await link.advance(3000, 'ready')
+  await connecting
+  assert.equal(link.scans[0].aborted, true)
+  assert.deepEqual(link.readings, [42])
+})
+
+test('cancelling during discovery prevents late advertisements from connecting', async t => {
+  const link = setup(t)
+  await link.advance(0, 'undiscovered')
+  const connecting = link.connect({ saved: 'probe-id' })
+  await setImmediate()
+  link.controller.abort()
+  await connecting
+  assert.equal(link.scans[0].aborted, true)
+  link.advertise()
+  await link.advance(60000, 'ready')
+  assert.equal(link.stats().attempts, 1)
+  assert.deepEqual(link.readings, [])
+  assert.deepEqual(link.errors, [])
+})
+
+test('a blocked scan offers reselection instead of claiming the device is out of range', async t => {
+  const link = setup(t)
+  await link.advance(0, 'blocked-scan')
+  await link.connect({ saved: 'probe-id' })
+  assert.match(link.retries[0], /select it again/)
+  assert.doesNotMatch(link.retries[0], /no longer in range/)
+  assert.equal(link.scans[0].aborted, true)
+  await link.advance(1000, 'ready')
+  assert.deepEqual(link.readings, [42])
+})
+
+test('without advertisement scanning, use the picker rather than a stale saved device', async t => {
+  const link = setup(t)
+  link.disableScan()
+  assert.equal(await rememberedProbe('probe-id'), null)
+  await link.connect()
+  assert.deepEqual(link.readings, [41])
+  assert.equal(link.stats().picks, 1)
 })
 
 test('auto-reconnect off leaves a dropped connection released', async t => {

@@ -68,7 +68,8 @@ function signalLevel(value) {
 export async function rememberedProbe(id) {
   if (!id || !navigator.bluetooth?.getDevices) return null;
   const devices = await navigator.bluetooth.getDevices();
-  return devices.find(device => device.id === id) ?? null;
+  // Permission can outlive discovery. Without a way to rescan, use the picker on click.
+  return devices.find(device => device.id === id && device.watchAdvertisements) ?? null;
 }
 
 export async function requestProbe() {
@@ -114,6 +115,11 @@ export async function connectProbe(device, {signal, onReading, onCase, onRetry, 
 
   signal.addEventListener('abort', () => clearTimeout(retryTimer), {once: true});
   await subscribe();
+}
+
+// Chrome reports a discovery cache miss as a range error, even for nearby devices.
+function needsDiscovery(error) {
+  return error.name === 'NetworkError' && /no longer in range/i.test(error.message);
 }
 
 // Every GATT connection needs fresh services, characteristics and listeners.
@@ -174,6 +180,32 @@ async function openConnection(device, onReading, onCase, onDisconnect, signal) {
     const result = await Promise.race([operation, interrupted]);
     ensureConnected();
     return result;
+  }
+
+  async function connectGatt() {
+    try {
+      return await step(device.gatt.connect());
+    } catch (error) {
+      if (closed || !needsDiscovery(error) || !device.watchAdvertisements) throw error;
+
+      const scan = new AbortController();
+      let timeout;
+      try {
+        await step(new Promise((resolve, reject) => {
+          device.addEventListener('advertisementreceived', resolve, {once: true, signal: scan.signal});
+          // Some Chrome versions refresh the cache without delivering the event.
+          timeout = setTimeout(resolve, 3000);
+          device.watchAdvertisements({signal: scan.signal}).catch(reject);
+        }));
+      } catch {
+        // A blocked scan should still allow manual selection and normal retries.
+        throw error;
+      } finally {
+        clearTimeout(timeout);
+        scan.abort();
+      }
+      return step(device.gatt.connect());
+    }
   }
 
   async function findOptional(service, uuid) {
@@ -246,7 +278,7 @@ async function openConnection(device, onReading, onCase, onDisconnect, signal) {
 
   try {
     if (!device.gatt) throw new Error('This device does not expose a Bluetooth GATT server.');
-    server = await step(device.gatt.connect());
+    server = await connectGatt();
     let service;
     for (const uuid of SERVICES) {
       try {
@@ -296,6 +328,9 @@ async function openConnection(device, onReading, onCase, onDisconnect, signal) {
     if (reading && !repeating()) onReading({...reading, battery: level});
   } catch (error) {
     disconnect();
+    if (needsDiscovery(error)) {
+      throw new Error(`Your browser hasn’t rediscovered ${name}. If it’s nearby, select it again in the Bluetooth list.`, {cause: error});
+    }
     const reason = String(error.message || error).replace(/\.$/, '');
     throw new Error(`Could not connect to ${name}: ${reason}. Keep the probe nearby and close any other app connected to it.`, {cause: error});
   }

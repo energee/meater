@@ -232,8 +232,8 @@ function ProbePanel({ slot, dashboard, multiple, focus, addProbe }) {
       {waiting && !notice && <Alert><Bluetooth/><AlertTitle>Waiting for probe</AlertTitle>
         <AlertDescription className="flex flex-col items-start gap-3">
           <p>{waiting} Ember will retry automatically.</p>
-          {!session && <Button variant="outline" disabled={dashboard.pending} onClick={() => dashboard.connect(true, slot.id)}>
-            Choose another probe
+          {!session && <Button variant="outline" disabled={dashboard.pending} onClick={() => dashboard.connect({ replaceId: slot.id })}>
+            Scan for probes
           </Button>}
         </AlertDescription>
       </Alert>}
@@ -269,15 +269,17 @@ function App() {
   const cooking = slots.some(slot => slot.mode === 'live' || slot.mode === 'reconnecting')
   const restUntil = sessions.reduce((end, slot) => slot.mode === 'saved' ? end : Math.max(end, slot.session.restUntil ?? 0), 0)
   const { focus, toggle } = useDisplay(cooking, restUntil, sessions.length > 0)
-  const addProbe = available && hasProbes && !focus && <Button variant="ghost" size="sm" disabled={pending} onClick={() => connect(true)}>
+  const addProbe = available && hasProbes && !focus && <Button variant="ghost" size="sm" disabled={pending} onClick={() => connect()}>
     {pending ? <Spinner data-icon="inline-start"/> : <Plus data-icon="inline-start"/>}Add probe
   </Button>
   const connectControls = available && <>
     <Button disabled={pending} onClick={() => connect()} size="lg">
       {pending ? <Spinner data-icon="inline-start"/> : <Bluetooth data-icon="inline-start"/>}
-      {device ? `Reconnect ${device.name || 'probe'}` : 'Connect probe'}
+      Connect probe
     </Button>
-    {!hasProbes && device && <Button variant="outline" disabled={pending} onClick={() => connect(true)}>Choose another probe</Button>}
+    {device && <Button variant="outline" disabled={pending} onClick={() => connect({ saved: device })}>
+      Reconnect {device.name || 'probe'}
+    </Button>}
   </>
   return <>
     <header className="shell">

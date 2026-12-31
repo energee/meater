@@ -62,11 +62,11 @@ export function useDashboard() {
     setError('')
   }
 
-  async function connect(chooseAnother = false, replaceId) {
+  async function connect({ saved, replaceId } = {}) {
     setPending(true)
     setError('')
     try {
-      const selected = !chooseAnother && device ? device : await requestProbe()
+      const selected = saved ?? await requestProbe()
       const existing = slots.find(slot => slot.id !== replaceId && slot.device?.id === selected.id)
       if (existing) {
         setError(`${existing.session?.name || existing.name} is already on the dashboard. Choose another probe.`)
@@ -85,10 +85,7 @@ export function useDashboard() {
         return [...remaining, slot]
       })
     } catch (problem) {
-      if (replaceId && problem.name === 'NotFoundError') return
-      setError(problem.name === 'NotFoundError'
-        ? 'No probe selected. Open this page directly in Chrome or Edge, wake the probe and disconnect other apps.'
-        : problem.message)
+      setError(`Bluetooth device selection failed (${problem.name}): ${problem.message}`)
     } finally {
       setPending(false)
     }
