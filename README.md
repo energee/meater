@@ -40,13 +40,22 @@ To compare the steaks side by side, select both probes in **Temperature history*
 
 ## Follow live temperatures with AI
 
-### Browser agents
+**Do you need the local MCP server?** No, if your AI agent can use the Chrome tab connected to your probe. If your AI client supports MCP but can’t access that tab, use the [local MCP setup](#local-mcp-clients) instead.
 
-Try asking, “How fast is my roast warming up?” Give your agent access to **the tab where you see the temperatures**. If you just send it [the dashboard link](https://energ.ee/meater/), it can find the [agent guide](https://energ.ee/meater/llms.txt) and [list of capabilities](https://energ.ee/meater/ai.json), but it won’t see your cook.
+### Enable WebMCP in Chrome
+
+If WebMCP isn’t already available, follow [Chrome’s setup instructions](https://developer.chrome.com/docs/ai/webmcp). Do this before you start cooking, since relaunching Chrome disconnects the probe.
+
+1. Paste `chrome://flags/#enable-webmcp-testing` into Chrome’s address bar and press Enter.
+2. Set **WebMCP for testing** to **Enabled**, then click **Relaunch**.
+3. Open [the dashboard](https://energ.ee/meater/), connect your probe and wait for a live reading. Leave **Settings → Share with AI (MCP)** off. That switch is only for the local server.
+4. Give your WebMCP-compatible agent access to **the tab where you see the temperatures**. Ask it, “Use WebMCP to tell me the probe and ambient temperatures.”
+
+If the agent reports “No active probe,” check that it’s using the connected tab. Opening the same URL in a new tab lets it find the [agent guide](https://energ.ee/meater/llms.txt) and [list of capabilities](https://energ.ee/meater/ai.json), but not your cook.
 
 If your browser supports [WebMCP](https://developer.chrome.com/docs/ai/webmcp/imperative-api), your agent gets four read-only tools: `get_temperatures`, `get_cook_status`, `wait_for_temperature` and `get_temperature_history`. They work only with active probes in that tab, not saved cooks.
 
-Other browser agents can read the temperatures, trends and finish estimates directly from the page. Either way, you can skip the local server setup and leave **Share with AI (MCP)** off.
+If your agent can read the page but doesn’t support WebMCP, it can still see the temperatures, trends and finish estimates in the connected tab.
 
 ### Local MCP clients
 
