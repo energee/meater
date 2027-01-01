@@ -9,9 +9,14 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=meater">
   <link rel="apple-touch-icon" href="./icon-192.png">
   <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="help" type="text/plain" title="AI agent guide" href="./llms.txt">
+  <link rel="describedby" type="application/json" title="MEATER agent capabilities" href="./ai.json">
 </head>
 <body>
-  <div id="root"><noscript>Enable JavaScript in a Web Bluetooth browser to monitor your probe.</noscript></div>
+  <div id="root">
+    <noscript>Enable JavaScript in a Web Bluetooth browser to monitor your probe.</noscript>
+    <a href="./llms.txt">AI agent guide</a> · <a href="./ai.json">Dashboard capabilities</a>
+  </div>
   <script type="module" src="./src/main.jsx"></script>
 </body>
 </html>

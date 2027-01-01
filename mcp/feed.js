@@ -1,4 +1,4 @@
-import { EventEmitter, once } from 'node:events'
+import { once } from 'node:events'
 import { WebSocketServer } from 'ws'
 import { z } from 'zod'
 
@@ -16,11 +16,11 @@ const snapshot = z.array(z.discriminatedUnion('status', [
 
 // A single dashboard can publish. There is no network API for reading temperatures.
 export async function openFeed(port) {
-  const events = new EventEmitter()
+  const events = new EventTarget()
   let probes = null
   function publish(value) {
     probes = value
-    events.emit('update')
+    events.dispatchEvent(new Event('update'))
   }
   const sockets = new WebSocketServer({
     host: '127.0.0.1', port, path: '/temperatures', maxPayload: 65536,

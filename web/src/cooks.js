@@ -46,18 +46,24 @@ export async function removeCook(id) {
   ])
 }
 
-// Use only the latest uninterrupted five minutes of heating, not ambient heat.
-export function estimate(points, target, temperature = point => point.internal) {
+// Don't measure trends or estimate finish times across gaps in readings.
+export function recentStart(points) {
   const last = points.at(-1)
-  if (!last || target == null) return null
-  const current = temperature(last)
-  if (current >= target) return 0
   let first = last
   for (let i = points.length - 2; i >= 0; i--) {
     const point = points[i]
     if (last.time - point.time > 300000 || first.time - point.time > 60000) break
     first = point
   }
+  return first
+}
+
+export function estimate(points, target, temperature = point => point.internal) {
+  const last = points.at(-1)
+  if (!last || target == null) return null
+  const current = temperature(last)
+  if (current >= target) return 0
+  const first = recentStart(points)
   const rise = current - temperature(first)
   const elapsed = last.time - first.time
   if (elapsed < 120000 || rise < 0.5) return null

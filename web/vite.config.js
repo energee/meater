@@ -15,7 +15,8 @@ export default defineConfig({
       skipWaiting: true,
       clientsClaim: true,
       navigateFallback: '/meater/index.html',
-      globPatterns: ['**/*.{html,js,css,png,woff2,webmanifest}'],
+      navigateFallbackDenylist: [/\/meater\/(?:llms\.txt|ai\.json)$/],
+      globPatterns: ['**/*.{html,js,css,png,woff2,webmanifest}', 'llms.txt', 'ai.json'],
     },
   })],
 })

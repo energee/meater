@@ -32,6 +32,14 @@ In **Temperature history**, select the probes to compare and switch between **Pr
 
 ## Follow live temperatures with AI
 
+### Browser agents
+
+Give your agent access to the **existing connected dashboard tab**. A new tab or a remote fetch of [the homepage](https://energ.ee/meater/) can discover the [agent guide](https://energ.ee/meater/llms.txt) and [capabilities](https://energ.ee/meater/ai.json), but not your live cook.
+
+Browsers that support [WebMCP](https://developer.chrome.com/docs/ai/webmcp/imperative-api) offer four read-only tools automatically: `get_temperatures`, `get_cook_status`, `wait_for_temperature` and `get_temperature_history`. They only use active probes in this tab, not stored cooks. Other browser agents can read the accessible probe regions, including rates of change and finish estimates when available. Neither path requires the local MCP server or its sharing switch.
+
+### Local MCP clients
+
 The optional local MCP server lets an AI client read the dashboard without making a second Bluetooth connection. Use Node.js 24 on the same computer as Chrome. From this repository:
 
 ```sh

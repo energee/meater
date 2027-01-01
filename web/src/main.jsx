@@ -5,13 +5,15 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useDisplay } from './useDisplay'
 import { useSharing } from './useSharing'
+import { useWebMcp } from './useWebMcp'
 import { Button } from '@/components/ui/button'
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader } from '@/components/ui/empty'
 import { Separator } from '@/components/ui/separator'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Spinner } from '@/components/ui/spinner'
 import { useDashboard, useMonitor } from './useMonitor'
-import { cuts, estimate, pullEstimate, pullWait } from './cooks'
+import { cuts } from './cooks'
+import { cookStatus, cookTiming } from './cookStatus'
 import { HistoryChart, CombinedHistory } from './HistoryChart'
 import { convert } from './history'
 import { TargetDialog, CookHistory, Settings, ProbeName } from './Dialogs'
@@ -137,17 +139,15 @@ function Disclosure({ label, children }) {
   </Collapsible>
 }
 
-function Timing({ session, finished, stale, focus }) {
-  const { points, target, plan, start } = session
+function Timing({ session, finished, timing, focus }) {
+  const { points, plan, start } = session
   const { time, sensors } = points.at(-1)
   const stats = [['Elapsed', duration(time - start)]]
   let summary
   if (finished) {
     stats.push(['Started', clock(start)], ['Last reading', clock(time)])
-  } else if (!stale) {
-    const wait = plan ? pullWait(points, target, plan) : pullEstimate(points, target)
-    const remaining = plan ? wait : estimate(points, target)
-    const ready = remaining == null ? null : remaining + (plan?.minutes ?? 0) * 60000
+  } else if (timing) {
+    const { wait, remaining, ready } = timing
     summary = 'Estimating time…'
     if (ready != null) summary = ready === 0 ? 'Target reached' : `Ready in ${Math.ceil(ready / 60000)} min · ${clock(time + ready)}`
     stats.push([plan ? 'Until pull' : 'Remaining', remaining == null ? '—' : duration(remaining)])
@@ -174,18 +174,32 @@ function ProbePanel({ slot, dashboard, multiple, focus, addProbe }) {
   const live = mode === 'live' || reconnecting
   const point = session?.points.at(-1)
   const notice = notices[pending && caseStatus?.probe === 'lost' ? 'searching' : caseStatus?.probe]
-  const stale = Boolean(notice) || reconnecting || pending || (live && expired === point.time)
+  const stale = Boolean(notice) || reconnecting || pending || (live && (expired === point.time || Date.now() - point.time >= 60000))
   let status = labels[mode]
   if (notice) status = notice.label
   else if (waiting) status = 'Retrying…'
   else if (stale && mode === 'live') status = 'Stale reading'
   useEffect(() => {
     if (!live) return
-    const timer = setTimeout(() => setExpired(point.time), 60000)
+    const timer = setTimeout(() => setExpired(point.time), Math.max(0, point.time + 60000 - Date.now()))
     return () => clearTimeout(timer)
   }, [live, point?.time])
   const name = session?.name || slot.name
-  return <section aria-label={name} className="flex min-w-0 flex-col gap-5" data-multiple={multiple}>
+  const fresh = mode === 'live' && !stale
+  const finished = mode === 'ended' || mode === 'saved'
+  const showTiming = session?.target != null && !session.restUntil && !monitor.reached
+  const timing = showTiming && !finished && !stale ? cookTiming(session) : null
+  const details = fresh ? cookStatus(session, unit, timing) : null
+  const state = notice ? caseStatus.probe : mode === 'live' && stale ? 'stale' : mode
+  const sampledAt = fresh ? new Date(point.time) : null
+  return <section aria-label={name} className="flex min-w-0 flex-col gap-5" data-multiple={multiple}
+      data-probe-id={device && slot.id} data-status={state} data-unit={unit}
+      data-sampled-at={sampledAt?.toISOString()}
+      data-internal={fresh ? convert(point.internal, unit) : undefined}
+      data-ambient={fresh ? convert(point.ambient, unit) : undefined}
+      data-target={fresh && session.target != null ? convert(session.target, unit) : undefined}
+      data-stage={details?.stage} data-internal-per-minute={details?.internalPerMinute}
+      data-ambient-per-minute={details?.ambientPerMinute} data-estimated-finish-at={details?.estimatedFinishAt}>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
         <div className="flex min-w-0 items-center gap-1">
           <h1 className="text-xl font-medium tracking-tight">{name}</h1>
@@ -249,7 +263,13 @@ function ProbePanel({ slot, dashboard, multiple, focus, addProbe }) {
       {session && <>
         <CookStage monitor={monitor} stale={stale}/>
         <Readings monitor={monitor} editable={!focus && ((live && !stale) || mode === 'demo')}/>
-        {session.target != null && !session.restUntil && !monitor.reached && <Timing session={session} finished={mode === 'ended' || mode === 'saved'} stale={stale} focus={focus}/>}
+        {details && <p className="sr-only">
+          Sampled <time dateTime={sampledAt.toISOString()}>{sampledAt.toLocaleTimeString()}</time>.
+          {session.target != null && ` Target ${convert(session.target, unit).toFixed(1)}°${unit}.`}
+          {details.internalPerMinute != null && ` Probe trend ${details.internalPerMinute}°${unit} per minute. Ambient trend ${details.ambientPerMinute}°${unit} per minute.`}
+          {details.estimatedFinishAt && ` Estimated finish ${clock(details.estimatedFinishAt)}.`}
+        </p>}
+        {showTiming && <Timing session={session} finished={finished} timing={timing} focus={focus}/>}
         {!multiple && !focus && <>
           <Separator/>
           <HistoryChart points={session.points} target={session.target} unit={unit}/>
@@ -265,6 +285,7 @@ function App() {
   const dashboard = useDashboard()
   const { slots, pending, device, error, unit, connect, view, remove } = dashboard
   const sharing = useSharing(slots)
+  useWebMcp(slots, unit)
   const multiple = slots.length > 1
   const hasProbes = slots.some(slot => slot.device)
   const sessions = slots.filter(slot => slot.session)
@@ -323,10 +344,11 @@ function App() {
           </div>
         </dl>
         </Disclosure>}
-        <p className="text-sm text-muted-foreground">Readings stay in this browser. No account needed.</p>
+        <p className="text-sm text-muted-foreground">No account needed. Agents with access to this tab can read live cooks.</p>
       </Empty>}
     </main>
     {!slots.length && <footer className="shell mt-auto py-6 text-center text-sm text-muted-foreground">
+      <a href="./llms.txt" className="mr-4 underline underline-offset-4 hover:text-foreground">AI access</a>
       <a href="https://github.com/energee/meater" target="_blank" rel="noopener noreferrer" className="underline underline-offset-4 hover:text-foreground">
         the official unofficial meater dashboard
       </a>
