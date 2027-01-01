@@ -82,18 +82,20 @@ Add this entry to your MCP client's configuration, replacing the path with the a
 
 1. Start the MCP client. Run only one MEATER server at a time.
 2. Connect your probe in the dashboard. Open **Settings → Share with AI (MCP)** and allow local network access if Chrome asks. Look for **MCP on**.
-3. Ask “What are the probe and ambient temperatures?” or “Watch the roast until it reaches 135°F.”
+3. Ask “How has the smoker temperature changed over the last hour?” or “When will the roast be ready, including the rest?”
 
 #### Local MCP tools
 
 | Tool | What it does |
 | --- | --- |
 | `get_temperatures` | Lists shared probes, IDs and connection status. Live probes include internal and ambient temperatures, target and sample time. Defaults to °F; pass `unit: "C"` for Celsius. |
+| `get_temperature_history` | Takes a `probeId` from `get_temperatures`. Returns the latest 60 samples, oldest first. Set `limit` to 1–300 and pass `nextBefore` as `before` to go further back. Times are Unix milliseconds. |
+| `get_cook_status` | Shows each live probe’s cook stage, elapsed time, temperature changes per minute and estimated finish time, including any planned rest. If the dashboard can’t estimate a finish yet, you’ll get `null`. |
 | `wait_for_temperature` | Takes a `probeId` from `get_temperatures`. Omit `threshold` for the next sample, or set one to check the current reading and wait if needed. Defaults to `internal` and `at_least`. |
 
 You can also ask, “Tell me when the smoker drops to 225°F or lower.” Your client would use `field: "ambient"`, `direction: "at_most"` and `threshold: 225`. Only `reason: "threshold_met"` means the temperature reached that threshold.
 
-Each call waits 30 seconds by default, or up to 45 seconds. Your client needs to keep calling the tool to follow a longer cook. For alerts you don’t want to miss, keep the dashboard open and set an alert there too.
+Each `wait_for_temperature` call waits 30 seconds by default, or up to 45 seconds. Your client needs to keep calling the tool to follow a longer cook. For alerts you don’t want to miss, keep the dashboard open and set an alert there too.
 
 #### Troubleshooting
 
@@ -103,9 +105,9 @@ Each call waits 30 seconds by default, or up to 45 seconds. Your client needs to
 
 #### Privacy
 
-Sharing with the local MCP server is off by default. You can stop sharing at any time by switching it off or closing the tab. Your AI client may send probe names, readings and targets to its provider. Saved and sample cooks aren’t shared.
+Sharing is off by default. When you turn it on, your AI client can ask the tab for the whole history of each active cook, including readings from before you turned sharing on. Your client may send that history, probe names, cuts, targets and estimates to its provider. Saved and sample cooks stay private.
 
-The server listens only on `127.0.0.1:38473` and accepts one tab from `https://energ.ee` or a local dashboard on port 5173 or 4173. It keeps only the latest readings in memory and drops them when you stop sharing.
+The server listens only on `127.0.0.1:38473` and accepts one tab from `https://energ.ee` or a local dashboard on port 5173 or 4173. It keeps the latest readings in memory and asks the tab for history and estimates only when needed. Switch sharing off or close the tab to stop new requests and clear the server’s readings.
 
 ## Run locally
 

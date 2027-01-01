@@ -16,9 +16,9 @@ import { cuts, restSizes, savedCooks, removeCook } from './cooks'
 const cutGroups = Object.groupBy(Object.keys(cuts), name => cuts[name].group)
 
 export function Settings({ unit, changeUnit, autoReconnect, changeAutoReconnect, sharing }) {
-  let message = 'Send probe names, live temperatures and targets to the local MCP server for this tab only.'
+  let message = 'Share probe names, temperatures, targets, estimates and history for active cooks in this tab with your local MCP server.'
   if (sharing.failed) message = 'Couldn’t connect. Start the local MEATER MCP server, allow local network access and try again.'
-  else if (sharing.connected) message = 'Sharing with the local MCP server until you switch this off or leave the page.'
+  else if (sharing.connected) message = 'Sharing active cooks, including their history and estimates, until you switch this off or leave the page.'
   else if (sharing.enabled) message = 'Connecting to the local MCP server…'
   return <Dialog>
     <DialogTrigger render={<Button variant="ghost"/>}>Settings{sharing.connected && ' · MCP on'}</DialogTrigger>

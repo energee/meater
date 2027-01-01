@@ -7,7 +7,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import WebSocket from 'ws'
 import { openFeed } from '../feed.js'
 import { createServer } from '../tools.js'
-import { currentProbes } from '../../web/src/useSharing.js'
+import { activeFeed, publishFeed } from '../../web/src/useSharing.js'
 
 const origin = 'https://energ.ee'
 const id = crypto.randomUUID()
@@ -36,6 +36,12 @@ async function setup(t) {
       socket.send(JSON.stringify(probes))
       await once(feed.events, 'update')
     },
+    async share(...slots) {
+      publishFeed(socket, activeFeed(slots))
+      await once(feed.events, 'update')
+    },
+    history: args => call('get_temperature_history', { probeId: id, ...args }),
+    status: (args = {}) => call('get_cook_status', args),
     get: (unit = 'F') => call('get_temperatures', { unit }),
     wait: args => call('wait_for_temperature', { probeId: id, ...args }),
   }
@@ -49,7 +55,7 @@ test('publishes only current physical readings and masks disconnected and docked
   const live = { id, mode: 'live', session, device: { id: 'private' } }
   const docked = { ...live, id: crypto.randomUUID(), caseStatus: { probe: 'docked' } }
   const lost = { ...live, id: crypto.randomUUID(), mode: 'reconnecting' }
-  const shared = currentProbes([live, docked, lost, { ...live, mode: 'ended' }, { mode: 'demo', session }, { mode: 'saved', session }])
+  const { probes: shared } = activeFeed([live, docked, lost, { ...live, mode: 'ended' }, { mode: 'demo', session }, { mode: 'saved', session }])
   assert.deepEqual(shared, [{ ...point, time }, { id: docked.id, name: 'Roast', status: 'docked' },
     { id: lost.id, name: 'Roast', status: 'reconnecting' }])
   await app.send(...shared)
@@ -58,6 +64,82 @@ test('publishes only current physical readings and masks disconnected and docked
   assert.equal(first.ambient, 212)
   assert.equal(first.target, 140)
   assert.equal((await app.get('C')).probes[0].internal, 50)
+})
+
+test('history includes earlier samples, pages backwards and excludes inactive cooks', async t => {
+  const app = await setup(t)
+  assert.equal((await app.history()).sharing, false)
+  const time = Date.now() - 1000
+  const points = Array.from({ length: 301 }, (_, i) => ({
+    time: time - (300 - i) * 1000, internal: 50, ambient: 100, sensors: [51, 52],
+  }))
+  const session = { start: points[0].time, name: 'Roast', target: 60, points }
+  const slot = { id, device: { id: 'private' }, mode: 'live', session }
+  await app.share(slot)
+  const recent = await app.history({ limit: 300 })
+  assert.equal(recent.samples.length, 300)
+  assert.deepEqual(recent.samples.at(-1), { time, internal: 122, ambient: 212 })
+  assert.equal(recent.nextBefore, points[1].time)
+  const older = await app.history({ before: recent.nextBefore, unit: 'C' })
+  assert.deepEqual(older.samples, [{ time: points[0].time, internal: 50, ambient: 100 }])
+  assert.equal(older.nextBefore, null)
+  await assert.rejects(app.history({ limit: 301 }), /300/)
+  await app.share({ ...slot, mode: 'ended' }, { id, mode: 'demo', session }, { id, mode: 'saved', session })
+  assert.deepEqual(await app.history(), { sharing: true, status: 'probe_unavailable', samples: [] })
+  assert.deepEqual((await app.status()).probes, [])
+})
+
+test('status uses the active cook’s rest plan and trends alongside concurrent history requests', async t => {
+  const app = await setup(t)
+  assert.equal((await app.status()).sharing, false)
+  const time = Date.now() - 1000
+  const points = [0, 1, 2].map(i => ({ time: time - (2 - i) * 60000, internal: 48 + i, ambient: 102 - i }))
+  const session = { start: points[0].time, name: 'Roast', points, target: 60, plan: { cut: 'Steak', minutes: 5 } }
+  const slot = { id, device: {}, mode: 'live', session }
+  await app.share(slot)
+  const [status, page] = await Promise.all([app.status(), app.history({ unit: 'C' })])
+  assert.deepEqual(page.samples, points)
+  const [probe] = status.probes
+  assert.equal(probe.stage, 'cooking')
+  assert.equal(probe.cut, 'Steak')
+  assert.equal(probe.internalPerMinute, 1.8)
+  assert.equal(probe.ambientPerMinute, -1.8)
+  assert.equal(probe.estimatedFinishAt, new Date(time + 900000).toISOString())
+  session.restUntil = time + 180000
+  await app.share(slot)
+  const [rest] = (await app.status({ unit: 'C' })).probes
+  assert.equal(rest.stage, 'resting')
+  assert.equal(rest.internalPerMinute, 1)
+  assert.equal(rest.estimatedFinishAt, new Date(session.restUntil).toISOString())
+  session.points = points.slice(0, 2)
+  await app.share(slot)
+  assert.deepEqual((await app.status()).probes, [{ id, name: 'Roast', status: 'stale' }])
+  assert.equal((await app.history()).status, 'stale')
+})
+
+test('stopping sharing clears in-flight requests without serving cached history or estimates', async t => {
+  const app = await setup(t)
+  await app.send({ ...point, time: Date.now() })
+  const requested = once(app.socket, 'message')
+  const pending = app.history()
+  await requested
+  app.socket.close()
+  const response = await pending
+  assert.equal(response.sharing, false)
+  assert.deepEqual(response.samples, [])
+  assert.equal((await app.status()).sharing, false)
+})
+
+test('a mismatched history reply is rejected instead of showing another probe’s readings', async t => {
+  const app = await setup(t)
+  await app.send({ ...point, time: Date.now() })
+  app.socket.once('message', data => {
+    const { requestId } = JSON.parse(data)
+    app.socket.send(JSON.stringify({ requestId, result: {
+      probeId: crypto.randomUUID(), status: 'live', unit: 'F', samples: [], nextBefore: null,
+    } }))
+  })
+  await assert.rejects(app.history(), /Invalid response/)
 })
 
 test('stale samples never trigger temperature thresholds or appear as current readings', async t => {

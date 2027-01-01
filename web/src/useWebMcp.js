@@ -1,40 +1,17 @@
 import { useLayoutEffect, useState } from 'react'
-import { cookStatus } from './cookStatus.js'
-import { convert } from './history.js'
-import { reading, waitForTemperature } from './temperatures.js'
-import { currentProbes } from './useSharing.js'
+import { probeReadings, temperatureHistory } from './cookStatus.js'
+import { waitForTemperature } from './temperatures.js'
+import { activeFeed } from './useSharing.js'
 
 const unit = { type: 'string', enum: ['F', 'C'], description: 'Defaults to the dashboard unit.' }
 const probeId = { type: 'string', description: 'Tab-local ID returned by get_temperatures.' }
 const schema = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false })
 
-function history(feed, { probeId, unit, limit = 60, before }) {
-  const probe = feed.probes.find(p => p.id === probeId)
-  if (!probe) return { status: 'probe_unavailable', samples: [] }
-  const points = feed.sessions.get(probeId)?.points ?? []
-  let end = points.length
-  if (before != null) {
-    while (end && points[end - 1].time >= before) end--
-  }
-  if (!Number.isInteger(limit) || limit < 1 || limit > 300) throw new RangeError('Limit must be 1–300 samples.')
-  const start = Math.max(0, end - limit)
-  const samples = []
-  for (let i = start; i < end; i++) {
-    const { time, internal, ambient } = points[i]
-    samples.push({ time, internal: convert(internal, unit), ambient: convert(ambient, unit) })
-  }
-  return { probeId, status: reading(probe, unit).status, unit, samples, nextBefore: start ? points[start].time : null }
-}
-
 export function browserTools(feed, lifetime) {
   function snapshot(unit, details = false) {
-    const probes = feed.probes.map(probe => {
-      const point = reading(probe, unit)
-      if (!details || point.status !== 'live') return point
-      return { ...point, ...cookStatus(feed.sessions.get(probe.id), unit) }
-    })
-    if (!probes.length) return { unit, probes, message: 'No active probe. Use the connected dashboard tab or ask the user to connect a probe.' }
-    return { unit, probes }
+    const data = probeReadings(feed, unit, details)
+    if (!data.probes.length) data.message = 'No active probe. Use the connected dashboard tab or ask the user to connect a probe.'
+    return data
   }
   const tools = [
     {
@@ -70,7 +47,7 @@ export function browserTools(feed, lifetime) {
       inputSchema: schema({ probeId, unit, limit: { type: 'integer', minimum: 1, maximum: 300, default: 60 },
         before: { type: 'integer', description: 'Exclusive timestamp in Unix milliseconds.' },
       }, ['probeId']),
-      execute: args => history(feed, args),
+      execute: args => temperatureHistory(feed, args),
     },
   ]
   return tools.map(({ execute, ...tool }) => ({
@@ -83,16 +60,11 @@ export function browserTools(feed, lifetime) {
 export function useWebMcp(slots, unit) {
   const [feed] = useState(() => {
     const context = document.modelContext ?? navigator.modelContext
-    if (context?.registerTool) return { context, events: new EventTarget(), sessions: new Map() }
+    if (context?.registerTool) return { context, events: new EventTarget() }
   })
   useLayoutEffect(() => {
     if (!feed) return
-    feed.unit = unit
-    feed.probes = currentProbes(slots)
-    feed.sessions.clear()
-    for (const slot of slots) {
-      if (slot.device && slot.mode !== 'ended') feed.sessions.set(slot.id, slot.session)
-    }
+    Object.assign(feed, activeFeed(slots), { unit })
     feed.events.dispatchEvent(new Event('update'))
   }, [feed, slots, unit])
 

@@ -1,19 +1,18 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { browserTools } from '../src/useWebMcp.js'
-import { currentProbes } from '../src/useSharing.js'
+import { activeFeed } from '../src/useSharing.js'
 
 function setup() {
   const time = Date.now() - 2000
   const points = [0, 1, 2].map(i => ({ time: time - (2 - i) * 60000, internal: 48 + i, ambient: 102 - i }))
   const session = { start: points[0].time, name: 'Roast', target: 60, points }
   const slot = { id: 'a', mode: 'live', device: {}, session }
-  const feed = { events: new EventTarget(), sessions: new Map(), unit: 'C' }
+  const feed = { events: new EventTarget(), unit: 'C' }
   const lifetime = new AbortController()
   const tools = Object.fromEntries(browserTools(feed, lifetime.signal).map(tool => [tool.name, tool.execute]))
   function update(...slots) {
-    feed.probes = currentProbes(slots)
-    feed.sessions = new Map(slots.map(slot => [slot.id, slot.session]))
+    Object.assign(feed, activeFeed(slots))
     feed.events.dispatchEvent(new Event('update'))
   }
   update(slot)

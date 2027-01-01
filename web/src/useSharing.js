@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react'
+import { probeReadings, temperatureHistory } from './cookStatus.js'
 
-// Only send the latest live sample, never a Bluetooth ID, saved cook or sample cook.
-export function currentProbes(slots) {
+// Session objects stay in the tab. Only physical probes in active slots are queryable.
+export function activeFeed(slots) {
   const probes = []
+  const sessions = new Map()
   for (const { id, device, mode, name, session, caseStatus } of slots) {
     if (!device || mode === 'ended') continue
+    sessions.set(id, session)
     const link = caseStatus?.probe
     const status = link && link !== 'linked' ? link : mode
     const probe = { id, name: session?.name || name, status }
@@ -14,7 +17,29 @@ export function currentProbes(slots) {
     }
     probes.push(probe)
   }
-  return probes
+  return { probes, sessions }
+}
+
+// Push only current readings. Serve bounded pages and estimates on demand.
+export function publishFeed(socket, feed) {
+  socket.onmessage = ({ data }) => {
+    let request
+    try {
+      request = JSON.parse(data)
+    } catch {
+      return socket.close(4000, 'Invalid request')
+    }
+    const { requestId, tool, args } = request ?? {}
+    if (typeof requestId !== 'string' || !['C', 'F'].includes(args?.unit)) return
+    let result
+    if (tool === 'get_cook_status') result = probeReadings(feed, args.unit, true)
+    else if (tool === 'get_temperature_history') {
+      if (!Number.isInteger(args.limit) || args.limit < 1 || args.limit > 300) return
+      result = temperatureHistory(feed, args)
+    } else return
+    socket.send(JSON.stringify({ requestId, result }))
+  }
+  socket.send(JSON.stringify(feed.probes))
 }
 
 export function useSharing(slots) {
@@ -41,7 +66,7 @@ export function useSharing(slots) {
     window.addEventListener('pagehide', stop)
     return () => {
       window.removeEventListener('pagehide', stop)
-      connection.onopen = connection.onclose = null
+      connection.onopen = connection.onclose = connection.onmessage = null
       connection.close()
       setSocket(null)
     }
@@ -49,7 +74,7 @@ export function useSharing(slots) {
 
   useEffect(() => {
     if (enabled && socket?.readyState === WebSocket.OPEN) {
-      socket.send(JSON.stringify(currentProbes(slots)))
+      publishFeed(socket, activeFeed(slots))
     }
   }, [enabled, socket, slots])
 
