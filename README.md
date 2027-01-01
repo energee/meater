@@ -4,6 +4,8 @@
 
 Choose **View sample cook** to try the charts, doneness presets, and rest timer without a probe.
 
+Want to ask an AI how your cook is going? [Connect a local MCP client or browser agent](#follow-live-temperatures-with-ai).
+
 ![Sample ribeye cook showing probe and ambient temperatures, temperature history, and estimated finish time](docs/dashboard.png)
 
 ## Connect a probe
@@ -40,7 +42,9 @@ Browsers that support [WebMCP](https://developer.chrome.com/docs/ai/webmcp/imper
 
 ### Local MCP clients
 
-The optional local MCP server lets an AI client read the dashboard without making a second Bluetooth connection. Use Node.js 24 on the same computer as Chrome. From this repository:
+Use this option if your AI client supports the **Model Context Protocol (MCP)** but can’t access your Chrome tab. Chrome keeps the Bluetooth connection. The client starts a read-only server on your computer using **stdio**. There’s no public MCP URL to paste into a remote client.
+
+Install Node.js 24 on the same computer as Chrome. From the repository root, install the server dependencies:
 
 ```sh
 npm ci --prefix mcp
@@ -63,7 +67,22 @@ Add this entry to your MCP client's configuration, replacing the path with the a
 2. Connect your probe in the dashboard. Open **Settings → Share with AI (MCP)** and allow local network access if Chrome asks. Look for **MCP on**.
 3. Ask “What are the probe and ambient temperatures?” or “Watch the roast until it reaches 135°F.”
 
-`get_temperatures` returns the latest readings and targets in °F or °C. `wait_for_temperature` waits up to 45 seconds for the next reading or a threshold. Your client must repeat the call for longer monitoring. Keep the dashboard open and use its cook alerts, not the AI, for time-sensitive notifications.
+#### Local MCP tools
+
+| Tool | What it does |
+| --- | --- |
+| `get_temperatures` | Lists shared probes, IDs and connection status. Live probes include internal and ambient temperatures, target and sample time. Defaults to °F; pass `unit: "C"` for Celsius. |
+| `wait_for_temperature` | Takes a `probeId` from `get_temperatures`. Omit `threshold` for the next sample, or set one to check the current reading and wait if needed. Defaults to `internal` and `at_least`. |
+
+For example, ask “Tell me when the smoker drops below 225°F.” The client can use `field: "ambient"`, `direction: "at_most"` and `threshold: 225`. Check for `reason: "threshold_met"` before treating a wait as successful. A call waits 30 seconds by default, up to 45 seconds. The client must repeat it for longer monitoring. Keep the dashboard open and use its cook alerts for time-sensitive notifications.
+
+#### Troubleshooting
+
+- **`sharing: false`** — Start the MCP client first, then enable sharing in the Chrome tab showing live temperatures. Turn it back on after a page reload or server restart.
+- **`sharing: true` with an empty `probes` list** — The server is connected to a tab without an active probe. Check that you’re sharing the right tab, not a sample or saved cook.
+- **“Couldn’t connect”** — Only one tab can share at a time. Turn sharing off in any other dashboard tab, including localhost. Check that Chrome allows local network access for the site and that the client started the server.
+
+#### Privacy
 
 Sharing is off by default. The local server accepts one tab from `https://energ.ee` or a local dashboard on port 5173 or 4173. It listens only on `127.0.0.1:38473`, keeps the latest snapshot in memory and discards it when sharing stops. No saved or sample cooks are shared. Your AI client may send probe names, readings and targets to its provider. Switch sharing off or close the tab to stop.
 
