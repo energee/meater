@@ -1,8 +1,8 @@
 # The official unofficial MEATER dashboard
 
-[Open the dashboard](https://energ.ee/meater/) to monitor probe and ambient temperatures over Web Bluetooth. No account or backend is required. Cook history stays in your browser.
+[Open the dashboard](https://energ.ee/meater/) to keep an eye on dinner from your laptop. You can see the temperature inside your food and the heat around it. Your browser connects to your probe or its case over Web Bluetooth and saves your cooks locally. You don’t need an account or a server.
 
-Choose **View sample cook** to try the charts, doneness presets, and rest timer without a probe.
+Just curious? Choose **View sample cook** to try the charts, doneness presets, and rest timer with a sample ribeye.
 
 Want to ask an AI how your cook is going? [Connect a local MCP client or browser agent](#follow-live-temperatures-with-ai).
 
@@ -16,29 +16,37 @@ Want to ask an AI how your cook is going? [Connect a local MCP client or browser
    - **MEATER or MEATER+:** Choose `MEATER` or `MEATER+`.
    - **MEATER Pro:** Keep the case nearby. Choose `MEATER+` or lowercase `meater2` (the case), not `MEATER2` (the probe).
 
-**Connect probe** always requests the Bluetooth device list. **Reconnect** uses a remembered device without opening the list. If **Waiting for probe** persists, click **Scan for probes** and select the same device again.
+Next time, **Reconnect** tries your last probe without opening the Bluetooth list. If you’d rather pick a device yourself, use **Connect probe**. If you’re stuck on **Waiting for probe** even though it’s right next to you, click **Scan for probes** and pick it again.
 
-Use **Plan cook** to set an alert. Expand **Rest** to change the size or enter a custom time. The next cook remembers your last cut and doneness. Click the target beneath the probe temperature to edit it.
+## Plan your cook
 
-**Timing details** shows elapsed time and when to take the food off the heat. **Focus mode** enlarges the readings and hides the chart. Keep the tab visible for alerts. The dashboard asks supported browsers to keep the screen awake during a cook.
+Choose **Plan cook** to set an alert. The dashboard remembers your last cut and doneness, so if you like your steak medium rare, you won’t have to pick it every time. Open **Rest** to adjust the size of the cut or set your own rest time. To change your target mid-cook, click it under the probe temperature.
+
+Wondering when to take dinner off the heat? Open **Timing details** to see how long it’s been cooking and your estimated pull time. If you’re watching from across the kitchen, **Focus mode** hides the chart and makes the numbers bigger.
+
+Keep the tab visible for alerts. If your browser supports it, the dashboard also asks it to keep your screen awake.
 
 To switch back to the MEATER app, open the probe’s **…** menu and choose **Release to phone**.
 
-Cooking estimates are not safety checks. Verify [safe internal temperatures and rest times](https://www.foodsafety.gov/food-safety-charts/safe-minimum-internal-temperatures) before serving.
+Use the estimates to plan dinner, not to decide whether it’s safe to eat. Check [safe internal temperatures and rest times](https://www.foodsafety.gov/food-safety-charts/safe-minimum-internal-temperatures) before serving.
 
 ## Monitor multiple probes
 
-Choose **Add probe** and pair each additional device separately. Use the pencil beside a probe’s name to label it. Each probe has its own plan, alerts, rest timer, and connection. Releasing one to your phone leaves the others running.
+Cooking two steaks to different temperatures? Choose **Add probe** to pair the second one. Click the pencil beside each name and give it a label you’ll recognize, like “Left steak” and “Right steak.”
 
-In **Temperature history**, select the probes to compare and switch between **Probe** and **Ambient**. Each cook is saved separately in this browser.
+Each probe has its own plan, alerts, rest timer, and connection. You can release one to your phone without interrupting the others. Your browser saves each cook separately.
+
+To compare the steaks side by side, select both probes in **Temperature history**. Switch from **Probe** to **Ambient** to see whether one side of the grill is hotter.
 
 ## Follow live temperatures with AI
 
 ### Browser agents
 
-Give your agent access to the **existing connected dashboard tab**. A new tab or a remote fetch of [the homepage](https://energ.ee/meater/) can discover the [agent guide](https://energ.ee/meater/llms.txt) and [capabilities](https://energ.ee/meater/ai.json), but not your live cook.
+Try asking, “How fast is my roast warming up?” Give your agent access to **the tab where you see the temperatures**. If you just send it [the dashboard link](https://energ.ee/meater/), it can find the [agent guide](https://energ.ee/meater/llms.txt) and [list of capabilities](https://energ.ee/meater/ai.json), but it won’t see your cook.
 
-Browsers that support [WebMCP](https://developer.chrome.com/docs/ai/webmcp/imperative-api) offer four read-only tools automatically: `get_temperatures`, `get_cook_status`, `wait_for_temperature` and `get_temperature_history`. They only use active probes in this tab, not stored cooks. Other browser agents can read the accessible probe regions, including rates of change and finish estimates when available. Neither path requires the local MCP server or its sharing switch.
+If your browser supports [WebMCP](https://developer.chrome.com/docs/ai/webmcp/imperative-api), your agent gets four read-only tools: `get_temperatures`, `get_cook_status`, `wait_for_temperature` and `get_temperature_history`. They work only with active probes in that tab, not saved cooks.
+
+Other browser agents can read the temperatures, trends and finish estimates directly from the page. Either way, you can skip the local server setup and leave **Share with AI (MCP)** off.
 
 ### Local MCP clients
 
@@ -74,17 +82,21 @@ Add this entry to your MCP client's configuration, replacing the path with the a
 | `get_temperatures` | Lists shared probes, IDs and connection status. Live probes include internal and ambient temperatures, target and sample time. Defaults to °F; pass `unit: "C"` for Celsius. |
 | `wait_for_temperature` | Takes a `probeId` from `get_temperatures`. Omit `threshold` for the next sample, or set one to check the current reading and wait if needed. Defaults to `internal` and `at_least`. |
 
-For example, ask “Tell me when the smoker drops below 225°F.” The client can use `field: "ambient"`, `direction: "at_most"` and `threshold: 225`. Check for `reason: "threshold_met"` before treating a wait as successful. A call waits 30 seconds by default, up to 45 seconds. The client must repeat it for longer monitoring. Keep the dashboard open and use its cook alerts for time-sensitive notifications.
+You can also ask, “Tell me when the smoker drops to 225°F or lower.” Your client would use `field: "ambient"`, `direction: "at_most"` and `threshold: 225`. Only `reason: "threshold_met"` means the temperature reached that threshold.
+
+Each call waits 30 seconds by default, or up to 45 seconds. Your client needs to keep calling the tool to follow a longer cook. For alerts you don’t want to miss, keep the dashboard open and set an alert there too.
 
 #### Troubleshooting
 
-- **`sharing: false`** — Start the MCP client first, then enable sharing in the Chrome tab showing live temperatures. Turn it back on after a page reload or server restart.
-- **`sharing: true` with an empty `probes` list** — The server is connected to a tab without an active probe. Check that you’re sharing the right tab, not a sample or saved cook.
-- **“Couldn’t connect”** — Only one tab can share at a time. Turn sharing off in any other dashboard tab, including localhost. Check that Chrome allows local network access for the site and that the client started the server.
+- **`sharing: false`**: Start your MCP client first, then turn on sharing in the Chrome tab showing your temperatures. If you reload the page or restart the server, turn sharing back on.
+- **`sharing: true` but no probes**: Check which tab you’re sharing. You want the one showing live temperatures, not a sample or saved cook.
+- **“Couldn’t connect”**: Only one tab can share at a time. If you tried the local dashboard first, turn sharing off there before switching to `energ.ee`. Check that your client started the server and that Chrome allows local network access for the site.
 
 #### Privacy
 
-Sharing is off by default. The local server accepts one tab from `https://energ.ee` or a local dashboard on port 5173 or 4173. It listens only on `127.0.0.1:38473`, keeps the latest snapshot in memory and discards it when sharing stops. No saved or sample cooks are shared. Your AI client may send probe names, readings and targets to its provider. Switch sharing off or close the tab to stop.
+Sharing with the local MCP server is off by default. You can stop sharing at any time by switching it off or closing the tab. Your AI client may send probe names, readings and targets to its provider. Saved and sample cooks aren’t shared.
+
+The server listens only on `127.0.0.1:38473` and accepts one tab from `https://energ.ee` or a local dashboard on port 5173 or 4173. It keeps only the latest readings in memory and drops them when you stop sharing.
 
 ## Run locally
 
@@ -98,7 +110,7 @@ npm run dev
 
 Open the local `/meater/` URL printed by Vite.
 
-This is an independent project, not affiliated with MEATER.
+I’m not affiliated with MEATER. This is an independent project.
 
 ## License
 
